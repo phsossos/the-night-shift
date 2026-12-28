@@ -1,0 +1,73 @@
+name: Verify and package co-op fall sync patch
+on:
+  push:
+    branches:
+      - patch/party-fall-sync-v1
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: npm
+      - run: npm ci
+      - name: Build web client
+        run: npm run build
+      - name: Type-check client
+        run: npx tsc --noEmit
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Run co-op collapse regression test
+        shell: bash
+        run: |
+          set -e
+          npm run server > /tmp/the-last-shift-server.log 2>&1 &
+          SERVER_PID=$!
+          npm run dev -- --host 127.0.0.1 > /tmp/the-last-shift-vite.log 2>&1 &
+          VITE_PID=$!
+          trap 'kill "$SERVER_PID" "$VITE_PID" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if (echo > /dev/tcp/127.0.0.1/2567) >/dev/null 2>&1 && (echo > /dev/tcp/127.0.0.1/5173) >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          node tests/fall-sync.cjs
+      - name: Assemble overwrite patch
+        shell: bash
+        run: |
+          set -e
+          mkdir -p patch-root/src/horror
+          cp src/horror/HorrorDirector.ts patch-root/src/horror/HorrorDirector.ts
+          cat > patch-root/PATCH-INSTRUCTIONS-VI.txt <<'EOF'
+          THE LAST SHIFT — CO-OP FALL SYNC PATCH V1
+
+          CACH DUNG:
+          1. Giai nen ZIP vao thu muc goc repository the-night-shift.
+          2. Cho phep ghi de file src/horror/HorrorDirector.ts.
+          3. Commit va push file da ghi de len nhanh main.
+          4. Deploy lai frontend tren Netlify de cap nhat game.
+
+          THAY DOI:
+          - Khi choi multiplayer, su kien sap san kich hoat canh roi cho tat ca nguoi trong phong.
+          - Nguoi choi khong can dung canh lo sap van duoc dua xuong tang ham.
+          - Che do choi don van giu dieu kien dung gan lo sap nhu cu.
+
+          KIEM TRA:
+          - Build va TypeScript check phai thanh cong.
+          - Hai trinh duyet duoc kiem tra khi ca hai dung xa lo sap; ca hai phai duoc chuyen xuong basement.
+          EOF
+          (cd patch-root && zip -qr "$GITHUB_WORKSPACE/party-fall-sync-v1.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: party-fall-sync-v1
+          path: party-fall-sync-v1.zip
+          retention-days: 7
