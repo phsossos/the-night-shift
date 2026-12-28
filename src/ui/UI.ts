@@ -431,7 +431,7 @@ export class UI {
     toggle.disabled = !secret.canControl;
     toggle.id = "disable-entity-spawning";
     toggle.onchange = () => secret.onToggle(toggle.checked);
-    const settingRow = el("label", "row");
+    const settingRow = el("label", "row") as HTMLLabelElement;
     settingRow.htmlFor = toggle.id;
     settingRow.append(el("span", "", "Disable regular entity spawning"), toggle);
     controls.append(settingRow);
