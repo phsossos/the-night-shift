@@ -64,21 +64,27 @@ export class UI {
     this.chatInput.maxLength = 220;
     this.chatInput.autocomplete = "off";
     this.chatInput.placeholder = "Message your team…";
-    const form = el("form", "chat-form");
-    const send = button("SEND", () => {}, "chat-send");
-    send.type = "submit";
-    form.append(this.chatInput, send);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
+    const submitChat = () => {
       const text = this.chatInput.value.trim();
       if (!text) return;
       this.onChatSend(text);
       this.chatInput.value = "";
+    };
+    const form = el("form", "chat-form");
+    const send = button("SEND", submitChat, "chat-send");
+    send.type = "button";
+    form.append(this.chatInput, send);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      submitChat();
     });
     this.chatInput.addEventListener("keydown", (event) => {
       event.stopPropagation();
-      if (event.key === "Escape") {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submitChat();
+      } else if (event.key === "Escape") {
         event.preventDefault();
         this.closeChat();
       }
