@@ -59,7 +59,7 @@ const cloneEntitySnapshot = (s: EntitySnapshot): EntitySnapshot => ({ ...s });
 
 function cleanChatMessage(raw: any): ChatMessage | null {
   if (!raw || typeof raw !== "object" || typeof raw.text !== "string") return null;
-  const text = raw.text.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+      const text = raw.text.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
   if (!text) return null;
   return {
     senderId: typeof raw.senderId === "string" ? raw.senderId.slice(0, 64) : "",
