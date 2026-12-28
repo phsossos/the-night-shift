@@ -19,6 +19,9 @@ export class HorrorDirector {
 
   constructor(game: Game) {
     this.game = game;
+    // Keep these optional scare routines available for future story triggers.
+    void this.shadow;
+    void this.patient;
   }
 
   reset() {
