@@ -73,12 +73,14 @@ export interface Settings {
   fov: number;
   brightness: number;
   reduceFx: boolean;
+  /** Size of HUD, menus and touch buttons; 1 = default. */
+  uiScale: number;
   mobileControls: TouchControlsSettings;
 }
 
 export const defaultSettings: Settings = {
   language: "en", questHints: true,
   quality: "medium", resolution: "1080p", master: 0.8, music: 0.6, sfx: 0.8,
-  sensitivity: 1, fov: 72, brightness: 1, reduceFx: false,
+  sensitivity: 1, fov: 72, brightness: 1, reduceFx: false, uiScale: 1,
   mobileControls: defaultTouchControls,
 };

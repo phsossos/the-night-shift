@@ -251,6 +251,11 @@ export class UI {
     range("Mouse sensitivity", "sensitivity", 0.3, 2.5, 0.05);
     range("Field of view", "fov", 60, 95, 1);
     range("Brightness", "brightness", 0.6, 1.8, 0.05);
+    const scale = el("input") as HTMLInputElement;
+    Object.assign(scale, { type: "range", min: "0.6", max: "1.2", step: "0.05", value: String(s.uiScale) });
+    // Applied on release: resizing this panel mid-drag would move the slider under the finger.
+    scale.onchange = () => { s.uiScale = +scale.value; change(); };
+    row("Interface size", scale);
     const hints = el("input") as HTMLInputElement;
     hints.type = "checkbox";
     hints.checked = s.questHints;

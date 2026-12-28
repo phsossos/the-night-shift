@@ -344,6 +344,7 @@ export class Game implements Host {
     this.ui.setLanguage(s.language);
     this.world?.setLanguage(s.language);
     this.ui.mobileControls.setConfig(s.mobileControls);
+    this.container.style.setProperty("--ui-scale", String(s.uiScale));
     if (!s.questHints) this.ui.hideQuestLocator();
     if (this.mode !== "MENU" && this.mode !== "LOADING" && this.mode !== "ENDING") {
       this.ui.objective(this.missions.view());

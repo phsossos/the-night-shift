@@ -323,3 +323,10 @@ pre { white-space: pre-wrap; font-family: "Courier New", monospace; font-size: 1
 @media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
   .rotate-gate { display: flex; }
 }
+
+/* Player-chosen interface size (Settings). */
+.objective, .battery, .stamina, .toasts, .subtitle, .modal > .panel:not(.touch-editor), .menu-col, .paper, .folder { zoom: var(--ui-scale, 1); }
+.mobile-controls .touch-button, .touch-editor .touch-editor-button { width: calc(min(58px, 15vmin) * var(--touch-size) * var(--ui-scale, 1)); height: calc(min(58px, 15vmin) * var(--touch-size) * var(--ui-scale, 1)); font-size: calc(10px * var(--ui-scale, 1)); }
+.mobile-controls .touch-interact { width: calc(min(70px, 18vmin) * var(--touch-size) * var(--ui-scale, 1)); height: calc(min(70px, 18vmin) * var(--touch-size) * var(--ui-scale, 1)); }
+.mobile-controls .touch-pause { width: calc(min(42px, 11vmin) * var(--touch-size) * var(--ui-scale, 1)); height: calc(min(42px, 11vmin) * var(--touch-size) * var(--ui-scale, 1)); }
+.mobile-controls .touch-stick, .touch-editor .touch-editor-stick { width: calc(min(132px, 34vmin) * var(--touch-size) * var(--ui-scale, 1)); height: calc(min(132px, 34vmin) * var(--touch-size) * var(--ui-scale, 1)); }

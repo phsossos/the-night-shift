@@ -15,6 +15,7 @@ const VI: Record<string, string> = {
   "Mouse sensitivity": "Độ nhạy chuột", "Field of view": "Góc nhìn (FOV)", "Brightness": "Độ sáng", "Language": "Ngôn ngữ", "English": "Tiếng Anh", "Vietnamese": "Tiếng Việt",
   "Quest item locator": "Gợi ý vị trí vật phẩm nhiệm vụ", "Quest target locator": "Định vị mục tiêu nhiệm vụ", "Show the current objective target after 2 minutes of active play.": "Sau 2 phút chơi thực tế, hiện vị trí mục tiêu của nhiệm vụ hiện tại nếu bạn vẫn chưa tìm thấy.",
   "Accessibility: reduce camera shake, bob & distortion": "Trợ năng: giảm rung, nhấp nhô và méo hình camera",
+  "Interface size": "Kích thước giao diện",
   "Enable mobile touch controls": "Bật điều khiển cảm ứng", "For phones and tablets: a virtual joystick, touch camera control and action buttons.": "Dành cho điện thoại và máy tính bảng: cần điều khiển ảo, vuốt camera và các nút hành động.",
   "Customize mobile buttons": "Tùy chỉnh nút điện thoại", "Reset save data": "Xóa dữ liệu lưu", "Save data erased.": "Đã xóa dữ liệu lưu.", "Back to Settings": "Quay lại cài đặt",
   "CUSTOMIZE TOUCH CONTROLS": "TÙY CHỈNH ĐIỀU KHIỂN CẢM ỨNG", "Drag each control to move it. The preview represents your phone screen. Changes are saved automatically.": "Kéo từng nút để thay đổi vị trí. Khung xem trước mô phỏng màn hình điện thoại. Thay đổi được tự động lưu.",
