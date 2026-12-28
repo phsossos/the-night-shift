@@ -80,6 +80,9 @@ export class Multiplayer {
   onEntityState: (state: EntitySnapshot) => void = () => {};
   onEntityEvent: (event: EntityEvent & { x?: number; z?: number }) => void = () => {};
   onEntityNoise: (noise: { playerId: string; x: number; z: number; zone: ZoneName; radius: number }) => void = () => {};
+  onEntitySpawningDisabled: (disabled: boolean) => void = () => {};
+  onChatHistory: (messages: ChatMessage[]) => void = () => {};
+  onChatMessage: (message: ChatMessage) => void = () => {};
   private room: Room | null = null;
   private entityOwner = "";
   private entityState = emptyEntitySnapshot();
