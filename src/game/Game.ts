@@ -6,6 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { defaultTouchControls, GameData, Mode, newGameData, Settings, ZoneId } from "./GameState";
+import { DEFAULT_SERVER_URL } from "../net/serverUrl";
 import { PORTRAIT_PHONE_QUERY } from "../ui/RotateGate";
 import { EventManager } from "./EventManager";
 import { Timeline } from "./Timeline";
@@ -27,7 +28,7 @@ import { cameraPuzzle, codePuzzle, generatorPuzzle } from "../puzzles/Puzzles";
 import { itemDef } from "../story/Items";
 import { Multiplayer } from "../net/Multiplayer";
 import { disposeCharacterAsset } from "../character/CharacterAsset";
-import { ActionName, PlayerUpdate, PORT, SharedWorldState } from "../net/protocol";
+import { ActionName, PlayerUpdate, SharedWorldState } from "../net/protocol";
 
 const ZONE_LOOK: Record<ZoneId, { fog: number; density: number; sky: number; ground: number; amb: number }> = {
   surface: { fog: 0x070b0f, density: 0.033, sky: 0x6c7f92, ground: 0x23201a, amb: 0.42 },
@@ -526,11 +527,8 @@ export class Game implements Host {
   }
 
   private openMultiplayer() {
-    const securePage = location.protocol === "https:";
-    const protocol = securePage ? "wss:" : "ws:";
-    const port = securePage ? (location.port ? `:${location.port}` : "") : `:${PORT}`;
     this.ui.multiplayer({
-      url: `${protocol}//${location.hostname || "localhost"}${port}`,
+      url: DEFAULT_SERVER_URL,
       join: (url, name, code) => this.joinMultiplayer(url, name, code),
       back: () => {
         this.mp.leave();

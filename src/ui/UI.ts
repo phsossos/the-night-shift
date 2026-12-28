@@ -168,11 +168,11 @@ export class UI {
   multiplayer(o: { url: string; join(url: string, name: string, code: string): Promise<void>; back(): void }) {
     const p = el("div", "panel settings");
     p.append(el("h2", "", this.tr("MULTIPLAYER")));
-    const field = (label: string, key: string, value: string, max: number) => {
+    const field = (label: string, key: string, value: string, max: number, remember = true) => {
       const i = el("input") as HTMLInputElement;
       i.type = "text";
       i.maxLength = max;
-      i.value = localStorage.getItem("tls.mp." + key) ?? value;
+      i.value = (remember ? localStorage.getItem("tls.mp." + key) : null) ?? value;
       // typing a name must not trigger game keys
       i.addEventListener("keydown", (e) => e.stopPropagation());
       const r = el("label", "row");
@@ -180,13 +180,13 @@ export class UI {
       p.append(r);
       return () => {
         const v = i.value.trim();
-        localStorage.setItem("tls.mp." + key, v);
+        if (remember) localStorage.setItem("tls.mp." + key, v);
         return v;
       };
     };
     const name = field("Player name", "name", "", 16);
-    const url = field("Server address", "url", o.url, 120);
-    const code = field("Room code", "code", "night", 24);
+    const url = field("Server address", "server", o.url, 120);
+    const code = field("Room code", "code", "", 24, false);
     const status = el("p", "dim");
     const go = button("Join", async () => {
       (go as HTMLButtonElement).disabled = true;
