@@ -72,7 +72,7 @@ class ShiftRoom extends Room {
       const now = Date.now();
       const previous = this.chatLastSent.get(client.sessionId) ?? 0;
       if (now - previous < 650) return;
-      const text = raw.text.replace(/[\\x00-\\x1f\\x7f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+      const text = raw.text.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
       if (!text) return;
       this.chatLastSent.set(client.sessionId, now);
       const message: ChatMessage = { senderId: client.sessionId, name: player.name, text, at: now };
