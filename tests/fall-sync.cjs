@@ -33,7 +33,7 @@ async function run(clients, seconds) {
   for (let frame = 0; frame < frames; frame++) {
     await Promise.all(clients.map((client) =>
       client.page.evaluate(() => window.__tls.step(1 / 30))));
-    await wait(20);
+    await wait(34);
   }
 }
 
