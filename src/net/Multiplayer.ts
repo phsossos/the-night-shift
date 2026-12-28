@@ -274,7 +274,7 @@ export class Multiplayer {
 
   sendChat(raw: string) {
     if (!this.room) return;
-    const text = raw.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+    const text = raw.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
     if (text) this.room.send("chat:send", { text });
   }
 
