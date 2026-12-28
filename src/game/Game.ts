@@ -6,6 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { defaultTouchControls, GameData, Mode, newGameData, Settings, ZoneId } from "./GameState";
+import { PORTRAIT_PHONE_QUERY } from "../ui/RotateGate";
 import { EventManager } from "./EventManager";
 import { Timeline } from "./Timeline";
 import { SaveManager } from "../save/SaveManager";
@@ -379,6 +380,9 @@ export class Game implements Host {
   private bindInput() {
     const signal = this.abort.signal;
     addEventListener("resize", () => this.resize(), { signal });
+    matchMedia(PORTRAIT_PHONE_QUERY).addEventListener("change", (e) => {
+      if (e.matches) this.pause();
+    }, { signal });
     addEventListener("keydown", (e) => this.keydown(e), { signal });
     addEventListener("keyup", (e) => this.player.keys.delete(e.code), { signal });
     addEventListener("blur", () => this.player.keys.clear(), { signal });

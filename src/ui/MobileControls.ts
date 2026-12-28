@@ -26,7 +26,6 @@ export class MobileControls {
   private lookPointer: number | null = null;
   private lastLook = { x: 0, y: 0 };
   private joyCenter = { x: 0, y: 0 };
-  private joyRadius = 48;
   onAction: (action: TouchAction) => void = () => {};
   onHold: (code: string, down: boolean) => void = () => {};
   onMove: (x: number, y: number) => void = () => {};
@@ -153,7 +152,8 @@ export class MobileControls {
   private updateJoystick(x: number, y: number) {
     let dx = x - this.joyCenter.x, dy = y - this.joyCenter.y;
     const d = Math.hypot(dx, dy);
-    const max = this.joyRadius * this.config.size;
+    // Travel follows the rendered stick, which shrinks on short screens.
+    const max = this.stick.offsetWidth * 0.364;
     if (d > max) { dx *= max / d; dy *= max / d; }
     this.stickThumb.style.transform = `translate(${dx}px,${dy}px)`;
     const nx = dx / max, ny = dy / max;

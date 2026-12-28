@@ -277,3 +277,49 @@ pre { white-space: pre-wrap; font-family: "Courier New", monospace; font-size: 1
   .quest-locator-copy strong { font-size: 9px; }
   .quest-locator-copy small { font-size: 9px; }
 }
+
+/* Controls scale with the short edge of the screen and stay clear of the notch. */
+.mobile-controls { left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); }
+.touch-button { width: calc(min(58px, 15vmin) * var(--touch-size)); height: calc(min(58px, 15vmin) * var(--touch-size)); }
+.touch-interact { width: calc(min(70px, 18vmin) * var(--touch-size)); height: calc(min(70px, 18vmin) * var(--touch-size)); }
+.touch-pause { width: calc(min(42px, 11vmin) * var(--touch-size)); height: calc(min(42px, 11vmin) * var(--touch-size)); }
+.touch-stick { width: calc(min(132px, 34vmin) * var(--touch-size)); height: calc(min(132px, 34vmin) * var(--touch-size)); }
+
+/* Phone held sideways: wider than 700px, so it needs its own compact layout. */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .objective { top: max(8px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); max-width: min(240px, 32vw); padding: 5px 9px; }
+  .objective h3 { font-size: 11px; }
+  .objective h5, .objective p { display: none; }
+  .objective li { font-size: 10px; line-height: 1.35; }
+  .battery { left: 36%; bottom: max(8px, env(safe-area-inset-bottom)); font-size: 8px; }
+  .battery .bar { width: 90px; }
+  .stamina { bottom: 4px; }
+  .toasts { top: 8px; right: max(64px, calc(env(safe-area-inset-right) + 56px)); width: min(240px, 34vw); }
+  .toast { font-size: 10px; padding: 5px 8px; }
+  .subtitle { font-size: 13px; left: 24%; right: 24%; bottom: 22%; }
+  .panel { padding: 12px 18px; max-height: calc(100dvh - 16px); }
+  .panel h2 { font-size: 15px; margin-bottom: 8px; }
+  .btn { padding: 6px 18px; margin: 2px 0; font-size: 11px; }
+  .menu-col { padding: 10px max(20px, env(safe-area-inset-left)); }
+  .logo { font-size: 26px; }
+  .chapter { font-size: 10px; margin-bottom: 8px; }
+  .row { margin: 4px 0; font-size: 12px; }
+  .keypad .lcd { font-size: 20px; padding: 4px; margin-bottom: 5px; }
+  .keys { gap: 4px; }
+  .key { padding: 5px; font-size: 14px; }
+  .switch { padding: 14px 12px; font-size: 12px; }
+  .cams { width: min(560px, 94vw); }
+  .folder { height: calc(100dvh - 16px); padding: 10px; gap: 6px; grid-template: auto minmax(0, 1fr) auto / 200px 1fr; }
+  .paper { padding: 14px 22px; max-height: calc(100dvh - 16px); }
+  .touch-editor-stage { height: 56dvh; min-height: 0; }
+  .touch-editor-button { width: calc(min(54px, 9vmin) * var(--touch-size)); height: calc(min(54px, 9vmin) * var(--touch-size)); font-size: 7px; }
+  .touch-editor-stick { width: calc(min(116px, 20vmin) * var(--touch-size)); height: calc(min(116px, 20vmin) * var(--touch-size)); }
+}
+
+/* Portrait phone gate. */
+.rotate-gate { display: none; position: absolute; inset: 0; z-index: 20; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #020404; }
+.rotate-gate h2 { font-size: 20px; letter-spacing: .12em; }
+.rotate-gate p { max-width: 300px; font-size: 13px; color: #8f9b95; }
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+  .rotate-gate { display: flex; }
+}

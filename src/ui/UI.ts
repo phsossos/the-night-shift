@@ -2,6 +2,7 @@ import type { GameData, Language, Settings, TouchControlId } from "../game/GameS
 import type { MissionView } from "../missions/MissionManager";
 import { Category, itemDef } from "../story/Items";
 import { MobileControls } from "./MobileControls";
+import { RotateGate } from "./RotateGate";
 import { defaultTouchControls } from "../game/GameState";
 import { translateText, translateTree } from "../i18n/Localization";
 
@@ -33,6 +34,7 @@ export class UI {
   private fadeEl = el("div", "fade");
   modal = el("div", "modal hidden");
   readonly mobileControls = new MobileControls(defaultTouchControls);
+  private rotateGate = new RotateGate();
   private subT = 0;
   private lastPrompt = "";
   private lastBat = "";
@@ -43,10 +45,12 @@ export class UI {
     this.hud.append(this.obj, this.cross, this.prompt, this.bat, this.stam, this.locator);
     parent.append(this.hud, this.fadeEl, this.toasts, this.sub, this.modal);
     this.mobileControls.mount(parent);
+    parent.append(this.rotateGate.root);
   }
 
   setLanguage(language: Language) {
     this.language = language;
+    this.rotateGate.setLanguage(language);
     this.lastPrompt = "";
     this.lastBat = "";
     document.documentElement.lang = language === "vi" ? "vi" : "en";
