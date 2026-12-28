@@ -5,7 +5,7 @@ const URL = process.env.URL || "http://127.0.0.1:5173/?debug";
 const WS = process.env.WS || "ws://127.0.0.1:2567";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const check = (label, ok, detail = "") => {
-  console.log(\`\${ok ? "PASS" : "FAIL"}  \${label}\${detail ? " — " + detail : ""}\`);
+  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${detail ? " — " + detail : ""}`);
   if (!ok) process.exitCode = 1;
 };
 async function until(test, label, timeout = 10000) {
