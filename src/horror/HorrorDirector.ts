@@ -65,7 +65,10 @@ export class HorrorDirector {
       if (p.z < -4.6 && !f.at_ward) this.mark("at_ward");
       if (p.x < -3.6 && p.z < -28 && !f.at_westcorr) this.mark("at_westcorr");
       (this as any).slip = f.tile_lifted ? ((this as any).slip || 0) + dt : 0;
-      if ((this as any).slip > 3 && !f.fell && Math.hypot(p.x + 20, p.z + 30) < 1.9) {
+      // In co-op the floor collapse affects the whole room, not only players standing by the tile.
+      // Keep the proximity trigger for single-player so its original pacing is unchanged.
+      const atCollapse = Math.hypot(p.x + 20, p.z + 30) < 1.9;
+      if ((this as any).slip > 3 && !f.fell && (g.mp.active || atCollapse)) {
         g.cinematic(fallSequence(g));
         return;
       }
