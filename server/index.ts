@@ -126,6 +126,8 @@ class ShiftRoom extends Room {
     });
     this.state.players.set(client.sessionId, p);
     this.joinOrder.push(client.sessionId);
+    // Log the authoritative assignment so a bad deployment can be diagnosed in Render logs.
+    console.info(`[last_shift] join slot=${slot} anchor=${anchor ? anchor.slot : "none"} zone=${spawnZone} x=${spawnX.toFixed(2)} z=${spawnZ.toFixed(2)}`);
     // A late joiner receives the canonical room progress before taking control.
     client.send("world:state", copyShared(this.sharedWorld));
   }

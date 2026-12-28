@@ -33,6 +33,7 @@ export interface JoinSpawn {
   x: number;
   z: number;
   yaw: number;
+  pitch: number;
   zone: ZoneName;
 }
 

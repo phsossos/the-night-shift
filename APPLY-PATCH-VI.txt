@@ -1,25 +1,40 @@
-THE LAST SHIFT V7.6.2 — LATE JOIN SPAWN FIX
+THE LAST SHIFT V7.6.2 – LATE JOIN SPAWN FIX
 
-This is a source overlay patch. Extract the archive into the ROOT of your existing the-night-shift repository and overwrite matching files.
+Patch này sửa lỗi người vào phòng muộn bị đưa về spawn mặc định.
 
-Files included:
-- server/index.ts
-- src/net/protocol.ts
-- src/net/Multiplayer.ts
-- src/game/Game.ts
-- tests/multiplayer.cjs
+CÁCH ÁP DỤNG:
+1. Giải nén ZIP này.
+2. Copy các thư mục server, src và tests vào thư mục gốc repository
+   the-night-shift trên máy tính. Cho phép ghi đè file khi Windows hỏi.
+3. Không xóa thư mục .git và không đặt nguyên thư mục patch lồng bên trong repo.
+4. Mở GitHub Desktop. Kiểm tra danh sách Changes phải có 5 file:
+   - server/index.ts
+   - src/net/Multiplayer.ts
+   - src/net/protocol.ts
+   - src/game/Game.ts
+   - tests/multiplayer.cjs
+5. Commit: Fix multiplayer late join spawn
+6. Push origin.
 
-After extracting:
-1. Open the repository in GitHub Desktop.
-2. Check that the five paths above appear as changed files.
-3. Commit with message: Fix late join spawn location
-4. Push origin to branch main.
-5. Wait for Render to deploy the new commit (render.yaml has autoDeploy: true).
-6. Because the Netlify site is currently deployed manually, build the updated frontend from this source with Node.js 22.18+ using `npm ci --include=dev && npm run build`, then upload the CONTENTS of dist (not the source ZIP) to Netlify.
+SAU KHI PUSH:
+- Render: chờ service the-last-shift-multiplayer deploy xong và hiện Live.
+- Netlify đang dùng kéo-thả thủ công: phải build frontend mới từ SOURCE rồi
+  kéo thư mục dist mới lên Netlify. Patch ZIP này không phải dist.
 
-Expected behavior:
-- The first player currently remaining in the room is the spawn anchor.
-- A later joiner gets that player's latest server-received x/z, zone and yaw.
-- The client teleports to the assigned spawn and saves it as that player's co-op checkpoint.
+CẤU HÌNH BUILD FRONTEND (Node.js 22.18+):
+  npm ci --include=dev
+  npm run build
 
-Do not upload this ZIP file itself to GitHub or Netlify.
+KIỂM THỬ CO-OP:
+- Player 1 vào trước, di chuyển xuống basement.
+- Player 2/3 vào cùng room code sau đó.
+- Người vào sau phải được đặt tại tọa độ, zone và hướng nhìn mà server đang
+  lưu cho người vào đầu tiên.
+
+LƯU Ý:
+- Spawn được gửi từ schema Player của server; client không tự tính lại theo slot.
+- Khi người đầu tiên rời phòng hoàn toàn, người cũ nhất còn trong phòng trở
+  thành mốc spawn. Khi người đó rớt mạng nhưng còn trong thời gian giữ chỗ,
+  server vẫn giữ vị trí của họ làm mốc.
+- Đây là bản vá source; build/deploy thực tế vẫn cần xác nhận trên Render và
+  Netlify sau khi bạn cập nhật.

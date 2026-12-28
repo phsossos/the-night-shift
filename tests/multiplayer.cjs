@@ -136,7 +136,7 @@ const shot = async (c, file) => {
   await run(all, 2);
   const anchorSpawn = await a.page.evaluate(() => ({
     x: window.__tls.player.pos.x, z: window.__tls.player.pos.z,
-    zone: window.__tls.data.zone, yaw: window.__tls.player.yaw,
+    zone: window.__tls.data.zone, yaw: window.__tls.player.yaw, pitch: window.__tls.player.pitch,
   }));
 
   // third client, then leave
@@ -146,11 +146,11 @@ const shot = async (c, file) => {
   await run(all, 2);
   const lateSpawn = await c.page.evaluate(() => ({
     x: window.__tls.player.pos.x, z: window.__tls.player.pos.z,
-    zone: window.__tls.data.zone, yaw: window.__tls.player.yaw,
+    zone: window.__tls.data.zone, yaw: window.__tls.player.yaw, pitch: window.__tls.player.pitch,
   }));
   check("three players", (await remote(a)).length === 2 && (await remote(c)).length === 2);
   check("late joiner spawns beside first player in the current zone",
-    Math.hypot(anchorSpawn.x - lateSpawn.x, anchorSpawn.z - lateSpawn.z) < 0.15 && lateSpawn.zone === anchorSpawn.zone && Math.abs(lateSpawn.yaw - anchorSpawn.yaw) < 0.05,
+    Math.hypot(anchorSpawn.x - lateSpawn.x, anchorSpawn.z - lateSpawn.z) < 0.15 && lateSpawn.zone === anchorSpawn.zone && Math.abs(lateSpawn.yaw - anchorSpawn.yaw) < 0.05 && Math.abs(lateSpawn.pitch - anchorSpawn.pitch) < 0.05,
     `${lateSpawn.zone} ${lateSpawn.x.toFixed(2)},${lateSpawn.z.toFixed(2)} yaw ${lateSpawn.yaw.toFixed(2)}`);
   check("late joiner receives canonical progression", await c.page.evaluate(() => {
     const g = window.__tls;

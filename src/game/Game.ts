@@ -546,6 +546,9 @@ export class Game implements Host {
     data.yaw = spawn.yaw;
     this.mpCheckpoint = JSON.parse(JSON.stringify(data));
     this.startFrom(data, true);
+    // Apply the complete server-assigned facing direction after startFrom resets the camera.
+    this.player.pitch = spawn.pitch;
+    this.player.applyCamera(this.camera, 0, true);
     // Mark ready before applying the cached snapshot so a world:state arriving
     // between join completion and this point cannot be dropped by the callback.
     this.mpWorldReady = true;

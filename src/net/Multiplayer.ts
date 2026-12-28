@@ -3,9 +3,10 @@ import { Client, type Room } from "@colyseus/sdk";
 import { CharacterTemplate, loadCharacter } from "../character/CharacterAsset";
 import { RemotePlayer } from "./RemotePlayer";
 import {
-  DOOR_STATES, JoinSpawn, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ, SharedWorldState,
+  DOOR_STATES, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ, SharedWorldState,
   WORLD_SYNC_HZ, emptySharedWorld,
 } from "./protocol";
+import type { JoinSpawn } from "./protocol";
 
 const safeKey = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9_]{1,48}$/.test(v) && !["__proto__", "prototype", "constructor"].includes(v);
 const safeItem = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9_-]{1,48}$/.test(v);
@@ -146,7 +147,7 @@ export class Multiplayer {
       this.onLost();
     });
     this.sync(room.state);
-    return { x: ownPlayer.x, z: ownPlayer.z, yaw: ownPlayer.yaw, zone: ownPlayer.zone };
+    return { x: ownPlayer.x, z: ownPlayer.z, yaw: ownPlayer.yaw, pitch: ownPlayer.pitch, zone: ownPlayer.zone };
   }
 
   private sync(state: any) {
