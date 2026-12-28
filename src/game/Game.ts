@@ -606,6 +606,7 @@ export class Game implements Host {
     this.mpWorldReady = false;
     this.ui.clearChat();
     const spawn = await this.mp.join(url, name, code);
+    this.applyEntitySpawningDisabled(this.mp.entitySpawningDisabled);
     this.ui.setChatAvailable(true);
     const data = newGameData();
     data.pos = [spawn.x, spawn.z];
