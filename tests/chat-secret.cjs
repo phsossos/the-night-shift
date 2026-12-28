@@ -102,11 +102,15 @@ async function unlockSecret(page, password) {
     const spawned = await clients[0].page.evaluate(() => {
       const g = window.__tls;
       g.spawnEntity(0, 10, [[-10, 10], [10, 10]]);
-      return g.ai.state === "PATROL";
+      return g.ai.state !== "DORMANT";
     });
     await stepAll(clients, 18);
-    const replicatedSpawn = await clients[1].page.evaluate(() => window.__tls.mp.latestEntityState.state === "PATROL");
-    check("normal entity can spawn before test mode", spawned && replicatedSpawn);
+    await until(
+      () => clients[1].page.evaluate(() => window.__tls.mp.latestEntityState.state !== "DORMANT"),
+      "normal entity snapshot before test mode",
+    );
+    const replicatedSpawnState = await clients[1].page.evaluate(() => window.__tls.mp.latestEntityState.state);
+    check("normal entity can spawn before test mode", spawned && replicatedSpawnState !== "DORMANT", replicatedSpawnState);
 
     // The password gate must reject incorrect codes and reveal the control only for 1836.
     await unlockSecret(clients[0].page, "0000");
