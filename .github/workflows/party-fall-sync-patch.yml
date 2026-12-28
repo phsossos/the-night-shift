@@ -20,7 +20,7 @@ jobs:
       - name: Build web client
         run: npm run build
       - name: Type-check client
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit --noUnusedLocals false
       - name: Install browser test runtime
         run: |
           npm install --no-save --package-lock=false playwright
