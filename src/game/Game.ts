@@ -313,7 +313,7 @@ export class Game implements Host {
     document.addEventListener("visibilitychange", () => {
       this.questHintLastWallTime = performance.now();
     }, { signal: this.abort.signal });
-    this.loop();
+    this.loop(performance.now());
   }
 
   dispose() {
