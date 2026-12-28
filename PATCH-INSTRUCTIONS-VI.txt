@@ -1,0 +1,19 @@
+THE LAST SHIFT - SHARED ENTITY PATCH V1
+
+CACH DUNG:
+1. Giai nen ZIP vao thu muc goc cua repository the-night-shift.
+2. Cho phep ghi de cac file trung ten, khong xoa cac file khac.
+3. Commit va push len nhanh main.
+4. Server multiplayer can duoc deploy lai cung voi frontend.
+
+THAY DOI:
+- Server bau mot client authority duy nhat cho AI trong moi phong.
+- Server chi nhan snapshot/su kien tu authority va phat cho ca phong.
+- Client khac chi render snapshot, khong tu chay AI rieng.
+- AI authority xet nguoi choi trong cung zone, khong chi nguoi host.
+- Pause/Inventory/Puzzle cua mot nguoi khong dung AI chung.
+- Neu authority roi phong, server chuyen quyen cho nguoi dang ket noi tiep theo.
+
+KIEM TRA:
+- tests/entity-sync.cjs kiem tra election, snapshot relay, event relay va hand-off.
+- Branch artifact chi duoc tao neu build, type-check va test deu thanh cong.

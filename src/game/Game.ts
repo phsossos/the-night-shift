@@ -19,7 +19,7 @@ import { PlayerController } from "../player/PlayerController";
 import { HandRig } from "../player/HandRig";
 import { EntityAI } from "../enemy/EntityAI";
 import { NavGrid } from "../enemy/Navigation";
-import { lineOfSight } from "../enemy/Perception";
+import { lineOfSight, type Senses } from "../enemy/Perception";
 import { MissionManager } from "../missions/MissionManager";
 import { HorrorDirector } from "../horror/HorrorDirector";
 import { badEnding, deathSequence, goodEnding, openingSequence } from "../horror/Cinematics";
@@ -28,7 +28,7 @@ import { cameraPuzzle, codePuzzle, generatorPuzzle } from "../puzzles/Puzzles";
 import { itemDef } from "../story/Items";
 import { Multiplayer } from "../net/Multiplayer";
 import { disposeCharacterAsset } from "../character/CharacterAsset";
-import { ActionName, PlayerUpdate, SharedWorldState } from "../net/protocol";
+import { ActionName, ENTITY_SYNC_HZ, EntitySnapshot, PlayerUpdate, SharedWorldState } from "../net/protocol";
 
 const ZONE_LOOK: Record<ZoneId, { fog: number; density: number; sky: number; ground: number; amb: number }> = {
   surface: { fog: 0x070b0f, density: 0.033, sky: 0x6c7f92, ground: 0x23201a, amb: 0.42 },
@@ -99,6 +99,9 @@ export class Game implements Host {
   damage = 0;
   handsVisible = true;
   private navs = {} as Record<ZoneId, NavGrid>;
+  /** Entity occupies one zone independently of the authority player's current zone. */
+  private entityZone: ZoneId = "surface";
+  private lastAuthorityEntityState = "DORMANT";
   renderer!: THREE.WebGLRenderer;
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
@@ -191,6 +194,26 @@ export class Game implements Host {
     this.mp.onConnectionStatus = (status) => {
       this.ui.toast(status === "reconnecting" ? "Connection interrupted — reconnecting…" : "Connection restored.");
     };
+    this.mp.onEntityOwner = () => this.refreshEntityAuthority();
+    this.mp.onEntityState = (state) => {
+      if (this.mp.active && !this.mp.entityAuthority)
+        this.ai.applySnapshot(state, 1 / ENTITY_SYNC_HZ, performance.now() / 1000, this.camera.position);
+    };
+    this.mp.onEntityEvent = (event) => {
+      if (event.event === "spot") {
+        this.audio.shriek(this.ai.pos.clone().setY(2));
+        this.audio.stinger();
+        this.ui.subtitle(event.targetId === this.mp.sessionId ? "It sees me!" : "It has spotted someone.", 2);
+      } else if (event.event === "catch" && event.targetId === this.mp.sessionId) {
+        this.caught();
+      } else if (event.event === "hide" && this.mp.entityAuthority && typeof event.x === "number" && typeof event.z === "number") {
+        this.ai.playerHidAt(new THREE.Vector3(event.x, 0, event.z), event.targetId);
+      }
+    };
+    this.mp.onEntityNoise = (noise) => {
+      if (this.mp.entityAuthority && noise.zone === this.entityZone)
+        this.ai.hear(new THREE.Vector3(noise.x, 0, noise.z), noise.radius);
+    };
     this.audio = new AudioManager(this.settings);
     this.director = new HorrorDirector(this);
     this.missions = new MissionManager(
@@ -247,8 +270,18 @@ export class Game implements Host {
     this.scene.add(this.mp.group);
     this.ai.model.root.visible = false;
     this.ai.model.onFootfall = () => this.footfall();
-    this.ai.onSpot = () => { this.audio.shriek(this.ai.pos.clone().setY(2)); this.audio.stinger(); this.ui.subtitle("It sees me!", 2); };
-    this.ai.onCatch = () => this.caught();
+    this.ai.onSpot = (targetId) => {
+      if (this.mp.active) this.mp.sendEntityEvent("spot", targetId);
+      else {
+        this.audio.shriek(this.ai.pos.clone().setY(2));
+        this.audio.stinger();
+        this.ui.subtitle("It sees me!", 2);
+      }
+    };
+    this.ai.onCatch = (targetId) => {
+      if (this.mp.active) this.mp.sendEntityEvent("catch", targetId);
+      else this.caught();
+    };
     this.navs.surface = new NavGrid(this.world.zones.surface.colliders, -24, 24, -33, 41);
     this.navs.basement = new NavGrid(this.world.zones.basement.colliders, 68, 163, -19, 7);
     this.navs.sewer = new NavGrid(this.world.zones.sewer.colliders, 175, 214, -43, 7);
@@ -289,7 +322,7 @@ export class Game implements Host {
     document.addEventListener("visibilitychange", () => {
       this.questHintLastWallTime = performance.now();
     }, { signal: this.abort.signal });
-    this.loop();
+    this.loop(performance.now());
   }
 
   dispose() {
@@ -549,6 +582,10 @@ export class Game implements Host {
     data.yaw = spawn.yaw;
     this.mpCheckpoint = JSON.parse(JSON.stringify(data));
     this.startFrom(data, true);
+    this.ai.authority = this.mp.entityAuthority;
+    this.prepareEntityAuthority();
+    if (!this.mp.entityAuthority)
+      this.ai.applySnapshot(this.mp.latestEntityState, 1 / ENTITY_SYNC_HZ, performance.now() / 1000, this.camera.position);
     // Apply the complete server-assigned facing direction after startFrom resets the camera.
     this.player.pitch = spawn.pitch;
     this.player.applyCamera(this.camera, 0, true);
@@ -561,6 +598,90 @@ export class Game implements Host {
     this.ui.showHud(true);
     this.ui.objective(this.missions.view(), true);
     this.lock();
+  }
+
+  private entityPatrol(zone: ZoneId): [number, number][] {
+    if (zone === "basement") return [[84, -6], [100, -6], [114, -6], [127, -6], [116, -12], [106, -11], [96, -11], [86, -11], [109, 0], [124, 0]];
+    if (zone === "sewer") return [[185, -24], [185, -40], [196, -40], [208, -40]];
+    return [[-22, -30], [-17, -27], [-10, -23], [-3, -17], [3, -10], [10, -18], [18, -24]];
+  }
+
+  private prepareEntityAuthority() {
+    if (!this.world || !this.navs.surface) return;
+    const snapshot = this.mp.latestEntityState;
+    const zone = snapshot.zone ?? this.data.zone;
+    this.entityZone = zone;
+    this.lastAuthorityEntityState = snapshot.state;
+    const doors = Object.values(this.world.doors).filter((door) => door.zone === zone);
+    this.ai.prepareAuthority(this.navs[zone], this.world.zones[zone].colliders, doors, this.entityPatrol(zone));
+    this.ai.applySnapshot(snapshot, 1 / ENTITY_SYNC_HZ, performance.now() / 1000, this.camera.position);
+  }
+
+  private refreshEntityAuthority() {
+    const next = !this.mp.active || this.mp.entityAuthority;
+    if (this.ai.authority === next) return;
+    this.ai.authority = next;
+    if (next) this.prepareEntityAuthority();
+    else if (this.mp.active)
+      this.ai.applySnapshot(this.mp.latestEntityState, 1 / ENTITY_SYNC_HZ, performance.now() / 1000, this.camera.position);
+  }
+
+  private entitySenses(): Senses[] {
+    const senses: Senses[] = [];
+    if (this.data.zone === this.entityZone) {
+      senses.push({
+        playerId: this.mp.sessionId || "local",
+        playerPos: this.player.pos.clone(),
+        eyeHeight: this.player.eye + this.player.height,
+        crouching: this.player.crouching,
+        running: this.player.running,
+        flashlight: this.flashlight.on && this.data.battery > 0,
+        aim: this.forward().clone(),
+        hidden: !!this.hiding,
+      });
+    }
+    if (this.mp.active) {
+      for (const { id, player } of this.mp.teamPlayers) {
+        if (id === this.mp.sessionId || !player.connected || player.downed || player.zone !== this.entityZone) continue;
+        const aim = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, "YXZ"));
+        senses.push({
+          playerId: id,
+          playerPos: new THREE.Vector3(player.x, player.y, player.z),
+          eyeHeight: player.y + (player.crouch ? 1.05 : 1.66),
+          crouching: player.crouch,
+          running: player.running,
+          flashlight: player.flashlight,
+          aim,
+          hidden: player.hidden,
+        });
+      }
+    }
+    if (!senses.length) {
+      senses.push({
+        playerId: "", playerPos: this.ai.lastSeen.clone(), eyeHeight: 1.6,
+        crouching: true, running: false, flashlight: false,
+        aim: new THREE.Vector3(0, 0, -1), hidden: true,
+      });
+    }
+    return senses;
+  }
+
+  private entitySnapshot(): EntitySnapshot {
+    return {
+      zone: this.entityZone,
+      x: this.ai.pos.x, z: this.ai.pos.z, facing: this.ai.facing, speed: this.ai.speed,
+      state: this.ai.state, targetId: this.ai.targetId, seesPlayer: this.ai.seesPlayer,
+      lastSeenX: this.ai.lastSeen.x, lastSeenZ: this.ai.lastSeen.z,
+    };
+  }
+
+  private stepSharedEntity(dt: number) {
+    if (!this.mp.active || !this.mp.entityAuthority || this.mode === "MENU" || this.mode === "ENDING") return;
+    if (this.ai.state === "SCRIPTED" && this.lastAuthorityEntityState !== "SCRIPTED") this.entityZone = this.data.zone;
+    this.lastAuthorityEntityState = this.ai.state;
+    this.ai.update(dt, performance.now() / 1000, this.entitySenses(), this.camera.position);
+    this.ai.model.root.visible = this.entityZone === this.data.zone && this.ai.state !== "DORMANT";
+    this.mp.publishEntityState(this.entitySnapshot());
   }
 
   private sharedWorldSnapshot(): SharedWorldState {
@@ -790,7 +911,8 @@ export class Game implements Host {
   }
 
   noise(pos: THREE.Vector3, radius: number) {
-    this.ai.hear(pos, radius);
+    if (this.mp.active) this.mp.sendEntityNoise(radius);
+    else this.ai.hear(pos, radius);
   }
 
   requestSave(label: string, immediate = false) {
@@ -1023,7 +1145,8 @@ export class Game implements Host {
       target: l.inside.clone().lerp(l.outside, 0.6).setY(1.2),
       onContact: () => {
         this.ai.pendingLocker = l;
-        this.ai.playerHid(l);
+        if (this.mp.active) this.mp.sendEntityEvent("hide", this.mp.sessionId, { x: l.outside.x, z: l.outside.z });
+        if (!this.mp.active || this.mp.entityAuthority) this.ai.playerHid(l);
         this.hiding = { locker: l, t: 0, leaving: 0, look: 0, lookY: 0 };
         this.mode = "HIDING";
         this.player.pos.set(l.inside.x, 0, l.inside.z);
@@ -1085,6 +1208,8 @@ export class Game implements Host {
   spawnEntity(x: number, z: number, patrol: [number, number][]) {
     const zone = this.data.zone;
     const doors = Object.values(this.world.doors).filter((d) => d.zone === zone);
+    this.entityZone = zone;
+    this.lastAuthorityEntityState = "PATROL";
     this.ai.spawn(x, z, patrol, this.navs[zone], this.world.zones[zone].colliders, doors);
   }
 
@@ -1204,7 +1329,14 @@ export class Game implements Host {
     this.ui.mobileControls.setVisible(this.settings.mobileControls.enabled && (m === "PLAYING" || m === "HIDING"));
     // the network keeps running while a local menu is open: team mates do not freeze
     this.mp.update(dt, this.camera, this.data.zone, () => this.localUpdate(), () => this.sharedWorldSnapshot());
+    this.refreshEntityAuthority();
     if (m === "PAUSED" || m === "INVENTORY" || m === "PUZZLE") {
+      this.stepSharedEntity(dt);
+      if (this.mp.active && !this.mp.entityAuthority) {
+        this.ai.updateRemote(dt, performance.now() / 1000, this.camera.position);
+        const remote = this.mp.latestEntityState;
+        this.ai.model.root.visible = remote.zone === this.data.zone && remote.state !== "DORMANT";
+      }
       this.audio.update(dt, { zone: this.data.zone, danger: 0, chase: false, hidden: false, playing: false, tired: 0 });
       this.ui.tick(dt);
       return;
@@ -1284,19 +1416,27 @@ export class Game implements Host {
       const water = this.data.zone === "sewer" || (this.data.zone === "basement" && this.player.pos.x < 80 && !this.data.flags.drained);
       this.audio.step(run, water, crouch);
       const radius = (crouch ? 1.2 : run ? 14 : 4.2) * (water ? 1.4 : 1);
-      this.ai.hear(this.player.pos.clone(), radius);
+      this.noise(this.player.pos.clone(), radius);
     };
 
     const live = this.mode === "PLAYING" || this.mode === "HIDING";
     if (live) {
       this.director.update(dt);
     }
-    if (this.mode !== "MENU" && (this.mode === "PLAYING" || this.mode === "HIDING") || (this.mode === "CUTSCENE" && this.ai.state === "SCRIPTED")) {
+    if (this.mp.active) {
+      this.stepSharedEntity(dt);
+      if (!this.mp.entityAuthority) {
+        this.ai.updateRemote(dt, performance.now() / 1000, this.camera.position);
+        const remote = this.mp.latestEntityState;
+        this.ai.model.root.visible = remote.zone === this.data.zone && remote.state !== "DORMANT";
+      }
+    } else if (this.mode !== "MENU" && (this.mode === "PLAYING" || this.mode === "HIDING") || (this.mode === "CUTSCENE" && this.ai.state === "SCRIPTED")) {
       this.ai.update(dt, this.time, {
-        playerPos: this.player.pos, eyeHeight: this.player.eye, crouching: this.player.crouching, running: this.player.running,
+        playerId: "local", playerPos: this.player.pos, eyeHeight: this.player.eye + this.player.height,
+        crouching: this.player.crouching, running: this.player.running,
         flashlight: this.flashlight.on && this.data.battery > 0, aim: this.forward(), hidden: !!this.hiding,
       }, this.camera.position);
-    } else if (this.mode === "MENU") this.ai.model.animate(dt, this.time, 0, "stare", this.camera.position);
+    } else if (!this.mp.active && this.mode === "MENU") this.ai.model.animate(dt, this.time, 0, "stare", this.camera.position);
 
     // battery
     if (live && this.flashlight.on) this.data.battery = Math.max(0, this.data.battery - dt * (100 / 540));

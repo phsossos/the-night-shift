@@ -3,6 +3,8 @@ export const ROOM_NAME = "last_shift";
 export const MAX_PLAYERS = 4;
 export const SEND_HZ = 20;
 export const WORLD_SYNC_HZ = 4;
+/** Entity snapshots are relayed by the elected room authority. */
+export const ENTITY_SYNC_HZ = 12;
 export const PORT = 2567;
 
 export type ZoneName = "surface" | "basement" | "sewer";
@@ -11,6 +13,33 @@ export type DoorState = "locked" | "closed" | "open";
 export const ACTION_NAMES: readonly ActionName[] = ["", "interact", "pickup", "push", "kneel"];
 export const ZONE_NAMES: readonly ZoneName[] = ["surface", "basement", "sewer"];
 export const DOOR_STATES: readonly DoorState[] = ["locked", "closed", "open"];
+
+export type EntityAIState = "IDLE" | "PATROL" | "INVESTIGATE" | "SEARCH" | "CHASE" | "ATTACK" | "RETURN" | "SCRIPTED" | "DORMANT";
+export const ENTITY_AI_STATES: readonly EntityAIState[] = ["IDLE", "PATROL", "INVESTIGATE", "SEARCH", "CHASE", "ATTACK", "RETURN", "SCRIPTED", "DORMANT"];
+export type EntityEventName = "spot" | "catch" | "hide";
+
+export interface EntitySnapshot {
+  zone: ZoneName;
+  x: number;
+  z: number;
+  facing: number;
+  speed: number;
+  state: EntityAIState;
+  targetId: string;
+  seesPlayer: boolean;
+  lastSeenX: number;
+  lastSeenZ: number;
+}
+
+export interface EntityEvent {
+  event: EntityEventName;
+  targetId: string;
+}
+
+export const emptyEntitySnapshot = (): EntitySnapshot => ({
+  zone: "surface", x: 0, z: 0, facing: 0, speed: 0,
+  state: "DORMANT", targetId: "", seesPlayer: false, lastSeenX: 0, lastSeenZ: 0,
+});
 
 /** What a client reports about itself. No meshes or textures ever cross the wire. */
 export interface PlayerUpdate {
