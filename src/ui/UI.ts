@@ -5,6 +5,7 @@ import { MobileControls } from "./MobileControls";
 import { RotateGate } from "./RotateGate";
 import { defaultTouchControls } from "../game/GameState";
 import { translateText, translateTree } from "../i18n/Localization";
+import type { ChatMessage } from "../net/protocol";
 
 export function el(tag: string, cls = "", html = "") {
   const e = document.createElement(tag);
@@ -32,6 +33,18 @@ export class UI {
   private sub = el("div", "subtitle");
   private locator = el("div", "quest-locator hidden");
   private fadeEl = el("div", "fade");
+  private chatRoot = el("div", "mp-chat-root hidden");
+  private chatToggle = button("CHAT · ENTER", () => this.toggleChat(), "chat-toggle");
+  private chatPanel = el("section", "mp-chat-panel hidden");
+  private chatLog = el("div", "mp-chat-log");
+  private chatInput = el("input", "chat-input") as HTMLInputElement;
+  private chatEnabled = false;
+  private hudVisible = false;
+  private chatOpenState = false;
+  private unreadChat = 0;
+  onChatSend: (text: string) => void = () => {};
+  onChatOpen: () => void = () => {};
+  onChatClose: () => void = () => {};
   modal = el("div", "modal hidden");
   readonly mobileControls = new MobileControls(defaultTouchControls);
   private rotateGate = new RotateGate();
@@ -43,7 +56,37 @@ export class UI {
   constructor(parent: HTMLElement) {
     this.root = parent;
     this.hud.append(this.obj, this.cross, this.prompt, this.bat, this.stam, this.locator);
-    parent.append(this.hud, this.fadeEl, this.toasts, this.sub, this.modal);
+
+    const heading = el("div", "chat-heading");
+    heading.append(el("strong", "", "TEAM COMMS"), button("×", () => this.closeChat(), "chat-close"));
+    this.chatLog.setAttribute("aria-live", "polite");
+    this.chatInput.type = "text";
+    this.chatInput.maxLength = 220;
+    this.chatInput.autocomplete = "off";
+    this.chatInput.placeholder = "Message your team…";
+    const form = el("form", "chat-form");
+    const send = button("SEND", () => {}, "chat-send");
+    send.type = "submit";
+    form.append(this.chatInput, send);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const text = this.chatInput.value.trim();
+      if (!text) return;
+      this.onChatSend(text);
+      this.chatInput.value = "";
+    });
+    this.chatInput.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.closeChat();
+      }
+    });
+    this.chatPanel.append(heading, this.chatLog, form);
+    this.chatRoot.append(this.chatToggle, this.chatPanel);
+
+    parent.append(this.hud, this.fadeEl, this.toasts, this.sub, this.modal, this.chatRoot);
     this.mobileControls.mount(parent);
     parent.append(this.rotateGate.root);
   }
@@ -61,7 +104,73 @@ export class UI {
   }
 
   showHud(v: boolean) {
+    this.hudVisible = v;
     this.hud.classList.toggle("hidden", !v);
+    if (!v) this.closeChat(false);
+    this.syncChatVisibility();
+  }
+
+  get isChatOpen() {
+    return this.chatOpenState;
+  }
+
+  setChatAvailable(available: boolean) {
+    this.chatEnabled = available;
+    if (!available) this.closeChat(false);
+    this.syncChatVisibility();
+  }
+
+  private syncChatVisibility() {
+    this.chatRoot.classList.toggle("hidden", !this.chatEnabled || !this.hudVisible);
+  }
+
+  toggleChat() {
+    if (!this.chatEnabled) return;
+    if (this.chatOpenState) this.closeChat();
+    else this.openChat();
+  }
+
+  openChat() {
+    if (!this.chatEnabled || this.chatOpenState) return;
+    this.chatOpenState = true;
+    this.unreadChat = 0;
+    this.chatToggle.textContent = "CHAT · ENTER";
+    this.chatPanel.classList.remove("hidden");
+    this.chatInput.focus();
+    this.onChatOpen();
+  }
+
+  closeChat(notify = true) {
+    if (!this.chatOpenState) return;
+    this.chatOpenState = false;
+    this.chatPanel.classList.add("hidden");
+    this.chatInput.blur();
+    if (notify) this.onChatClose();
+  }
+
+  clearChat() {
+    this.chatLog.replaceChildren();
+    this.unreadChat = 0;
+    this.chatToggle.textContent = "CHAT · ENTER";
+  }
+
+  appendChatMessage(message: ChatMessage) {
+    const line = el("div", message.senderId ? (message.name ? "chat-line" : "chat-line system") : "chat-line system");
+    if (message.name) {
+      const author = el("span", "chat-author");
+      author.textContent = message.name + ": ";
+      line.append(author);
+    }
+    const body = el("span", "chat-message-text");
+    body.textContent = message.text;
+    line.append(body);
+    this.chatLog.append(line);
+    while (this.chatLog.children.length > 40) this.chatLog.firstElementChild?.remove();
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    if (!this.chatOpenState) {
+      this.unreadChat++;
+      this.chatToggle.textContent = this.unreadChat > 0 ? `CHAT · ENTER · ${this.unreadChat}` : "CHAT · ENTER";
+    }
   }
 
   open(cls: string, ...children: (Node | string)[]) {
@@ -209,9 +318,14 @@ export class UI {
     this.open("dim-bg", p);
   }
 
-  settings(s: Settings, change: () => void, back: () => void, reset: () => void, customizeTouch: () => void, refresh: () => void = () => {}) {
+  settings(
+    s: Settings, change: () => void, back: () => void, reset: () => void,
+    customizeTouch: () => void, refresh: () => void = () => {},
+    secret: { disabled: boolean; canControl: boolean; onToggle(enabled: boolean): void } = { disabled: false, canControl: true, onToggle: () => {} },
+  ) {
     const p = el("div", "panel settings");
     p.append(el("h2", "", this.tr("SETTINGS")));
+    const reopen = () => this.settings(s, change, back, reset, customizeTouch, refresh, secret);
     const row = (label: string, input: HTMLElement) => {
       const r = el("label", "row");
       r.append(el("span", "", this.tr(label)), input);
@@ -276,8 +390,56 @@ export class UI {
     row("Enable mobile touch controls", mobile);
     p.append(el("p", "dim", this.tr("For phones and tablets: a virtual joystick, touch camera control and action buttons.")));
     p.append(button(this.tr("Customize mobile buttons"), customizeTouch, "btn small"));
+    p.append(button("Secret settings", () => this.secretSettings(secret, reopen), "btn small"));
     p.append(button(this.tr("Reset save data"), () => { reset(); this.toast("Save data erased."); }, "btn small"), button(this.tr("Back"), back));
     this.open("dim-bg", p);
+  }
+
+  private secretSettings(
+    secret: { disabled: boolean; canControl: boolean; onToggle(enabled: boolean): void },
+    back: () => void,
+  ) {
+    const p = el("div", "panel settings secret-panel");
+    p.append(el("h2", "", "SECRET SETTINGS"));
+    p.append(el("p", "dim", "Developer test controls. Enter the access code to unlock this section."));
+    const gate = el("div", "secret-gate");
+    const password = el("input") as HTMLInputElement;
+    password.type = "password";
+    password.inputMode = "numeric";
+    password.maxLength = 4;
+    password.placeholder = "4-digit password";
+    password.autocomplete = "off";
+    password.addEventListener("keydown", (event) => event.stopPropagation());
+    const status = el("p", "secret-status");
+    const unlock = button("UNLOCK", () => {
+      if (password.value === "1836") {
+        gate.classList.add("hidden");
+        controls.classList.remove("hidden");
+        status.textContent = "";
+      } else {
+        status.textContent = "Incorrect password.";
+        password.value = "";
+        password.focus();
+      }
+    }, "btn small");
+    gate.append(password, unlock, status);
+
+    const controls = el("div", "secret-controls hidden");
+    const toggle = el("input") as HTMLInputElement;
+    toggle.type = "checkbox";
+    toggle.checked = secret.disabled;
+    toggle.disabled = !secret.canControl;
+    toggle.id = "disable-entity-spawning";
+    toggle.onchange = () => secret.onToggle(toggle.checked);
+    const settingRow = el("label", "row");
+    settingRow.htmlFor = toggle.id;
+    settingRow.append(el("span", "", "Disable regular entity spawning"), toggle);
+    controls.append(settingRow);
+    controls.append(el("p", "dim", "Stops normal monster encounters and patrol spawns so you can test routes and endings. Scripted appearances inside ending cinematics remain enabled."));
+    if (!secret.canControl) controls.append(el("p", "secret-status", "Only the room's current host can change this in multiplayer."));
+    p.append(gate, controls, button("Back to Settings", back, "btn small"));
+    this.open("dim-bg", p);
+    password.focus();
   }
 
   touchEditor(s: Settings, change: () => void, back: () => void, resetLayout: () => void) {
