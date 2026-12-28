@@ -36,6 +36,14 @@ export interface EntityEvent {
   targetId: string;
 }
 
+export const MAX_CHAT_MESSAGE_LENGTH = 220;
+export interface ChatMessage {
+  senderId: string;
+  name: string;
+  text: string;
+  at: number;
+}
+
 export const emptyEntitySnapshot = (): EntitySnapshot => ({
   zone: "surface", x: 0, z: 0, facing: 0, speed: 0,
   state: "DORMANT", targetId: "", seesPlayer: false, lastSeenX: 0, lastSeenZ: 0,
