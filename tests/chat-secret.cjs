@@ -67,6 +67,8 @@ async function unlockSecret(page, password) {
       "server chat relay",
     );
     check("server relays chat messages to another player", await clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Shift Host: Wire check: room relay")));
+    // The server rate-limits chat to one message every 650 ms per player.
+    await wait(750);
 
     // Now verify the actual input and Enter key call the same send path.
     await clients[0].page.evaluate(() => {
