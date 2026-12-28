@@ -28,7 +28,7 @@ import { cameraPuzzle, codePuzzle, generatorPuzzle } from "../puzzles/Puzzles";
 import { itemDef } from "../story/Items";
 import { Multiplayer } from "../net/Multiplayer";
 import { disposeCharacterAsset } from "../character/CharacterAsset";
-import { ActionName, ENTITY_SYNC_HZ, EntityEvent, EntitySnapshot, PlayerUpdate, SharedWorldState } from "../net/protocol";
+import { ActionName, ENTITY_SYNC_HZ, EntitySnapshot, PlayerUpdate, SharedWorldState } from "../net/protocol";
 
 const ZONE_LOOK: Record<ZoneId, { fog: number; density: number; sky: number; ground: number; amb: number }> = {
   surface: { fog: 0x070b0f, density: 0.033, sky: 0x6c7f92, ground: 0x23201a, amb: 0.42 },
