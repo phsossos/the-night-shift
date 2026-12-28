@@ -4,7 +4,8 @@ import { schema, t } from "@colyseus/schema";
 import { ITEMS } from "../src/story/Items.ts";
 import {
   ACTION_NAMES, DOOR_STATES, MAX_PLAYERS, PORT, ROOM_NAME, SPAWNS, ZONE_NAMES,
-  emptySharedWorld, type DoorState, type PlayerUpdate, type SharedWorldState,
+  emptySharedWorld, emptyEntitySnapshot, ENTITY_AI_STATES,
+  type DoorState, type PlayerUpdate, type SharedWorldState, type EntitySnapshot,
 } from "../src/net/protocol.ts";
 
 const Player = schema({
@@ -35,6 +36,9 @@ class ShiftRoom extends Room {
   private sharedWorld: SharedWorldState = emptySharedWorld();
   /** Session IDs in join order; the oldest connected/reserved player anchors late-join spawns. */
   private joinOrder: string[] = [];
+  /** One elected client simulates the room's single shared entity. */
+  private entityOwner = "";
+  private entityState: EntitySnapshot = emptyEntitySnapshot();
 
   onCreate() {
     this.onMessage("update", (client: Client, m: Partial<PlayerUpdate>) => {
@@ -97,6 +101,46 @@ class ShiftRoom extends Room {
       }
       if (changed) this.broadcast("world:state", copyShared(this.sharedWorld));
     });
+
+    this.onMessage("entity:request", (client: Client) => {
+      if (!this.state.players.has(client.sessionId)) return;
+      client.send("entity:owner", this.entityOwner);
+      client.send("entity:state", { ...this.entityState });
+    });
+
+    this.onMessage("entity:state", (client: Client, raw: Partial<EntitySnapshot>) => {
+      if (client.sessionId !== this.entityOwner || !raw || typeof raw !== "object") return;
+      const targetId = typeof raw.targetId === "string" && this.state.players.has(raw.targetId) ? raw.targetId : "";
+      this.entityState = {
+        zone: ZONE_NAMES.includes(raw.zone as any) ? raw.zone! : "surface",
+        x: num(raw.x, -500, 500, this.entityState.x),
+        z: num(raw.z, -500, 500, this.entityState.z),
+        facing: num(raw.facing, -Math.PI * 4, Math.PI * 4, this.entityState.facing),
+        speed: num(raw.speed, 0, 6, this.entityState.speed),
+        state: ENTITY_AI_STATES.includes(raw.state as any) ? raw.state! : this.entityState.state,
+        targetId,
+        seesPlayer: raw.seesPlayer === true,
+        lastSeenX: num(raw.lastSeenX, -500, 500, this.entityState.lastSeenX),
+        lastSeenZ: num(raw.lastSeenZ, -500, 500, this.entityState.lastSeenZ),
+      };
+      this.broadcast("entity:state", { ...this.entityState });
+    });
+
+    this.onMessage("entity:event", (client: Client, raw: { event?: unknown; targetId?: unknown }) => {
+      if (client.sessionId !== this.entityOwner || !raw || typeof raw !== "object") return;
+      const event = raw.event;
+      const targetId = typeof raw.targetId === "string" && this.state.players.has(raw.targetId) ? raw.targetId : "";
+      if ((event === "spot" || event === "catch") && targetId) this.broadcast("entity:event", { event, targetId });
+    });
+  }
+
+  private chooseEntityOwner() {
+    const next = this.joinOrder.find((id) => this.state.players.get(id)?.connected === true) ?? "";
+    if (next === this.entityOwner) return;
+    this.entityOwner = next;
+    if (!next) this.entityState = emptyEntitySnapshot();
+    this.broadcast("entity:owner", this.entityOwner);
+    this.broadcast("entity:state", { ...this.entityState });
   }
 
   onJoin(client: Client, options: { name?: unknown }) {
@@ -126,16 +170,20 @@ class ShiftRoom extends Room {
     });
     this.state.players.set(client.sessionId, p);
     this.joinOrder.push(client.sessionId);
+    this.chooseEntityOwner();
     // Log the authoritative assignment so a bad deployment can be diagnosed in Render logs.
     console.info(`[last_shift] join slot=${slot} anchor=${anchor ? anchor.slot : "none"} zone=${spawnZone} x=${spawnX.toFixed(2)} z=${spawnZ.toFixed(2)}`);
     // A late joiner receives the canonical room progress before taking control.
     client.send("world:state", copyShared(this.sharedWorld));
+    client.send("entity:owner", this.entityOwner);
+    client.send("entity:state", { ...this.entityState });
   }
 
   /** Hold the seat briefly so the SDK can reconnect automatically after a network drop. */
   async onDrop(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (p) p.connected = false;
+    this.chooseEntityOwner();
     try {
       await this.allowReconnection(client, 30);
     } catch {
@@ -146,12 +194,16 @@ class ShiftRoom extends Room {
   onReconnect(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (p) p.connected = true;
+    this.chooseEntityOwner();
     client.send("world:state", copyShared(this.sharedWorld));
+    client.send("entity:owner", this.entityOwner);
+    client.send("entity:state", { ...this.entityState });
   }
 
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.joinOrder = this.joinOrder.filter((id) => id !== client.sessionId);
+    this.chooseEntityOwner();
   }
 }
 

@@ -21,6 +21,8 @@ export function lineOfSight(a: THREE.Vector3, b: THREE.Vector3, cols: Collider[]
 }
 
 export interface Senses {
+  /** Multiplayer session id; "local" is used by single-player mode. */
+  playerId: string;
   playerPos: THREE.Vector3;
   eyeHeight: number;
   crouching: boolean;

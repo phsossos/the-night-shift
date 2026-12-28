@@ -3,8 +3,8 @@ import { Client, type Room } from "@colyseus/sdk";
 import { CharacterTemplate, loadCharacter } from "../character/CharacterAsset";
 import { RemotePlayer } from "./RemotePlayer";
 import {
-  DOOR_STATES, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ, SharedWorldState,
-  WORLD_SYNC_HZ, emptySharedWorld,
+  DOOR_STATES, ENTITY_AI_STATES, ENTITY_SYNC_HZ, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ,
+  SharedWorldState, EntityEvent, EntityEventName, EntitySnapshot, ZoneName, WORLD_SYNC_HZ, emptyEntitySnapshot, emptySharedWorld,
 } from "./protocol";
 import type { JoinSpawn } from "./protocol";
 
@@ -38,6 +38,24 @@ const cloneSharedWorld = (s: SharedWorldState): SharedWorldState => ({
   flags: { ...s.flags }, inventory: [...s.inventory], consumed: [...s.consumed], doors: { ...s.doors },
 });
 
+function cleanEntitySnapshot(raw: any): EntitySnapshot {
+  const clean = emptyEntitySnapshot();
+  if (!raw || typeof raw !== "object") return clean;
+  const n = (v: unknown, lo: number, hi: number, fallback: number) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
+  const zone: ZoneName = raw.zone === "basement" || raw.zone === "sewer" ? raw.zone : "surface";
+  const state = ENTITY_AI_STATES.includes(raw.state) ? raw.state : "DORMANT";
+  return {
+    zone, x: n(raw.x, -500, 500, 0), z: n(raw.z, -500, 500, 0),
+    facing: n(raw.facing, -Math.PI * 4, Math.PI * 4, 0), speed: n(raw.speed, 0, 6, 0),
+    state, targetId: typeof raw.targetId === "string" ? raw.targetId.slice(0, 64) : "",
+    seesPlayer: raw.seesPlayer === true,
+    lastSeenX: n(raw.lastSeenX, -500, 500, 0), lastSeenZ: n(raw.lastSeenZ, -500, 500, 0),
+  };
+}
+
+const cloneEntitySnapshot = (s: EntitySnapshot): EntitySnapshot => ({ ...s });
+
 export class Multiplayer {
   readonly group = new THREE.Group();
   readonly remotes = new Map<string, RemotePlayer>();
@@ -45,7 +63,13 @@ export class Multiplayer {
   onLost: () => void = () => {};
   onWorldState: (state: SharedWorldState) => void = () => {};
   onConnectionStatus: (status: "reconnecting" | "connected") => void = () => {};
+  onEntityOwner: (ownerId: string) => void = () => {};
+  onEntityState: (state: EntitySnapshot) => void = () => {};
+  onEntityEvent: (event: EntityEvent) => void = () => {};
   private room: Room | null = null;
+  private entityOwner = "";
+  private entityState = emptyEntitySnapshot();
+  private entitySendAt = 0;
   private template: CharacterTemplate | null = null;
   private lights: THREE.SpotLight[] = [];
   private sendClock = 0;
@@ -62,6 +86,19 @@ export class Multiplayer {
   }
   get worldState() {
     return cloneSharedWorld(this.sharedWorld);
+  }
+  get entityAuthority() {
+    return this.room ? !!this.sessionId && this.entityOwner === this.sessionId : true;
+  }
+  get latestEntityState() {
+    return cloneEntitySnapshot(this.entityState);
+  }
+  get teamPlayers(): Array<{ id: string; player: NetPlayer }> {
+    const out: Array<{ id: string; player: NetPlayer }> = [];
+    (this.room?.state as any)?.players?.forEach((p: any, id: string) => {
+      out.push({ id, player: (typeof p.toJSON === "function" ? p.toJSON() : p) as NetPlayer });
+    });
+    return out;
   }
 
   constructor() {
@@ -81,6 +118,9 @@ export class Multiplayer {
     const attempt = ++this.attempt;
     this.sharedWorld = emptySharedWorld();
     this.sentSharedWorld = emptySharedWorld();
+    this.entityOwner = "";
+    this.entityState = emptyEntitySnapshot();
+    this.entitySendAt = 0;
     this.template = await loadCharacter();
     const room = await new Client(url.trim()).joinOrCreate(ROOM_NAME, { name, code });
     // Configure retries immediately, not after waiting for the first schema patch.
@@ -97,12 +137,28 @@ export class Multiplayer {
       this.sentSharedWorld = cloneSharedWorld(next);
       this.onWorldState(cloneSharedWorld(next));
     });
+    room.onMessage("entity:owner", (raw: unknown) => {
+      this.entityOwner = typeof raw === "string" ? raw : "";
+      this.onEntityOwner(this.entityOwner);
+    });
+    room.onMessage("entity:state", (raw: unknown) => {
+      this.entityState = cleanEntitySnapshot(raw);
+      if (!this.entityAuthority) this.onEntityState(cloneEntitySnapshot(this.entityState));
+    });
+    room.onMessage("entity:event", (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return;
+      const event = (raw as any).event;
+      const targetId = typeof (raw as any).targetId === "string" ? (raw as any).targetId.slice(0, 64) : "";
+      if ((event === "spot" || event === "catch") && targetId) this.onEntityEvent({ event: event as EntityEventName, targetId });
+    });
     room.onDrop(() => this.onConnectionStatus("reconnecting"));
     room.onReconnect(() => {
       this.onConnectionStatus("connected");
       room.send("world:request");
+      room.send("entity:request");
     });
     room.send("world:request");
+    room.send("entity:request");
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -143,11 +199,25 @@ export class Multiplayer {
     room.onLeave(() => {
       if (this.room !== room) return;
       this.room = null;
+      this.entityOwner = "";
       this.clear();
       this.onLost();
     });
     this.sync(room.state);
     return { x: ownPlayer.x, z: ownPlayer.z, yaw: ownPlayer.yaw, pitch: ownPlayer.pitch, zone: ownPlayer.zone };
+  }
+
+  publishEntityState(snapshot: EntitySnapshot) {
+    if (!this.room || !this.entityAuthority) return;
+    const now = performance.now();
+    if (now - this.entitySendAt < 1000 / ENTITY_SYNC_HZ) return;
+    this.entitySendAt = now;
+    this.room.send("entity:state", snapshot);
+  }
+
+  sendEntityEvent(event: EntityEventName, targetId: string) {
+    if (!this.room || !this.entityAuthority || !targetId) return;
+    this.room.send("entity:event", { event, targetId });
   }
 
   private sync(state: any) {
@@ -251,6 +321,9 @@ export class Multiplayer {
     this.sendClock = this.worldClock = 0;
     this.sharedWorld = emptySharedWorld();
     this.sentSharedWorld = emptySharedWorld();
+    this.entityOwner = "";
+    this.entityState = emptyEntitySnapshot();
+    this.entitySendAt = 0;
     void room?.leave();
   }
 }

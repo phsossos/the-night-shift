@@ -6,6 +6,7 @@ import { resolveCircle } from "../player/PlayerController";
 import { EntityModel } from "./EntityModel";
 import { NavGrid } from "./Navigation";
 import { lineOfSight, Senses, vision } from "./Perception";
+import type { EntitySnapshot } from "../net/protocol";
 
 export type AIState = "IDLE" | "PATROL" | "INVESTIGATE" | "SEARCH" | "CHASE" | "ATTACK" | "RETURN" | "SCRIPTED" | "DORMANT";
 
@@ -37,8 +38,11 @@ export class EntityAI {
   aggression = 1;
   seesPlayer = false;
   speed = 0;
-  onCatch: () => void = () => {};
-  onSpot: () => void = () => {};
+  /** Only the elected room authority may mutate the simulation. */
+  authority = true;
+  targetId = "";
+  onCatch: (targetId: string) => void = () => {};
+  onSpot: (targetId: string) => void = () => {};
 
   get active() {
     return this.state !== "DORMANT" && this.state !== "SCRIPTED";
@@ -48,7 +52,9 @@ export class EntityAI {
   }
 
   spawn(x: number, z: number, patrol: [number, number][], nav: NavGrid, cols: Collider[], doors: Door[]) {
+    if (!this.authority) return;
     this.pos.set(x, 0, z);
+    this.targetId = "";
     this.nav = nav;
     this.cols = cols;
     this.doors = doors;
@@ -64,7 +70,9 @@ export class EntityAI {
   }
 
   despawn() {
+    if (!this.authority) return;
     this.state = "DORMANT";
+    this.targetId = "";
     this.model.root.visible = false;
     this.seesPlayer = false;
     this.detect = 0;
@@ -73,6 +81,7 @@ export class EntityAI {
 
   /** Scripted events take over the body (jumpscares, cutscenes). */
   script(x: number, z: number, facing: number) {
+    if (!this.authority) return;
     this.state = "SCRIPTED";
     this.pos.set(x, 0, z);
     this.facing = facing;
@@ -99,18 +108,20 @@ export class EntityAI {
     this.timer = 0;
   }
 
-  chase(from: THREE.Vector3) {
+  chase(from: THREE.Vector3, playerId = this.targetId) {
+    if (!this.authority) return;
+    if (playerId) this.targetId = playerId;
     this.lastSeen.copy(from);
     this.lostT = 0;
     if (!this.chasing) {
       this.set("CHASE");
       this.stagger = 1.3; // a shriek before it moves: the player's window to react
-      this.onSpot();
+      this.onSpot(this.targetId);
     }
   }
 
   hear(at: THREE.Vector3, radius: number) {
-    if (!this.active) return;
+    if (!this.authority || !this.active) return;
     const d = Math.hypot(at.x - this.pos.x, at.z - this.pos.z);
     const muffled = lineOfSight(new THREE.Vector3(this.pos.x, 1.8, this.pos.z), new THREE.Vector3(at.x, 1.2, at.z), this.cols) ? 1 : 0.65;
     if (d > radius * muffled * this.aggression) return;
@@ -122,6 +133,7 @@ export class EntityAI {
   }
 
   playerHid(l: Locker) {
+    if (!this.authority) return;
     if (this.chasing && this.seesPlayer) this.sawHide = l;
     else if (this.chasing) {
       this.lastSeen.copy(l.outside);
@@ -170,20 +182,32 @@ export class EntityAI {
     return false;
   }
 
-  update(dt: number, t: number, s: Senses, camPos: THREE.Vector3) {
-    if (this.state === "DORMANT") return;
+  update(dt: number, t: number, senses: Senses | Senses[], camPos: THREE.Vector3) {
+    if (!this.authority || this.state === "DORMANT") return;
     if (this.state === "SCRIPTED") {
       this.sync();
       this.model.animate(dt, t, this.speed, this.speed > 2.4 ? "run" : this.speed > 0.1 ? "walk" : "stare", camPos);
       return;
     }
+    const targets = Array.isArray(senses) ? senses : [senses];
+    if (!targets.length) return;
     const eye = new THREE.Vector3(this.pos.x, 2.15, this.pos.z);
-    const see = vision(eye, this.facing, s, this.cols, this.state !== "PATROL");
+    const scored = targets.map((sense) => ({
+      sense,
+      see: vision(eye, this.facing, sense, this.cols, this.state !== "PATROL"),
+      distance: Math.hypot(sense.playerPos.x - this.pos.x, sense.playerPos.z - this.pos.z),
+    }));
+    const visible = scored.filter((entry) => entry.see > 0).sort((a, b) => b.see - a.see || a.distance - b.distance);
+    const current = scored.find((entry) => entry.sense.playerId === this.targetId);
+    const chosen = visible[0] ?? current ?? scored.filter((entry) => !entry.sense.hidden).sort((a, b) => a.distance - b.distance)[0] ?? scored[0];
+    const s = chosen.sense;
+    const see = chosen.see;
+    if (s.playerId) this.targetId = s.playerId;
     this.seesPlayer = see > 0;
-    const dist = Math.hypot(s.playerPos.x - this.pos.x, s.playerPos.z - this.pos.z);
+    const dist = chosen.distance;
     this.detect = see > 0 ? this.detect + see * dt * 1.7 * this.aggression : Math.max(0, this.detect - dt * 0.6);
     this.detect = Math.min(1.2, this.detect);
-    if (this.detect >= 1 && see > 0) this.chase(s.playerPos);
+    if (this.detect >= 1 && see > 0) this.chase(s.playerPos, s.playerId);
     else if (see > 0 && this.detect > 0.4 && !this.chasing && this.state !== "INVESTIGATE") {
       this.lastSeen.copy(s.playerPos);
       this.set("INVESTIGATE");
@@ -205,7 +229,7 @@ export class EntityAI {
         this.facing = Math.atan2(this.sawHide.inside.x - this.pos.x, this.sawHide.inside.z - this.pos.z);
         this.sawHide = null;
         this.set("ATTACK");
-        this.onCatch();
+        this.onCatch(this.targetId);
       }
     } else if (this.state === "CHASE") {
       anim = "run";
@@ -228,7 +252,7 @@ export class EntityAI {
         }
         if (dist < 1.15 && !s.hidden && (see > 0 || lineOfSight(eye, new THREE.Vector3(s.playerPos.x, 1, s.playerPos.z), this.cols))) {
           this.set("ATTACK");
-          this.onCatch();
+          this.onCatch(this.targetId);
         }
       }
     } else if (this.state === "ATTACK") {
@@ -295,6 +319,41 @@ export class EntityAI {
     this.sync();
     const look = this.seesPlayer || this.state === "ATTACK" || this.detect > 0.2 ? camPos : this.state === "INVESTIGATE" ? this.lastSeen.clone().setY(1) : undefined;
     this.model.animate(dt, t, this.speed, this.speed < 0.1 && anim === "walk" ? "idle" : anim, look);
+  }
+
+  /** Rebuild local navigation references after an authority hand-off. */
+  prepareAuthority(nav: NavGrid, cols: Collider[], doors: Door[], patrol: [number, number][]) {
+    this.nav = nav;
+    this.cols = cols;
+    this.doors = doors;
+    this.patrol = patrol.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    if (this.patrol.length === 0) this.patrol = [this.pos.clone()];
+    this.patrolI = Math.min(this.patrolI, this.patrol.length - 1);
+    this.path = [];
+    this.repathT = 0;
+    this.stuckT = 0;
+    this.stuckPos.copy(this.pos);
+  }
+
+  /** Render an authoritative snapshot without running a second local AI simulation. */
+  applySnapshot(snapshot: EntitySnapshot, dt: number, t: number, camPos: THREE.Vector3) {
+    this.state = snapshot.state;
+    this.pos.set(snapshot.x, 0, snapshot.z);
+    this.facing = snapshot.facing;
+    this.speed = snapshot.speed;
+    this.targetId = snapshot.targetId;
+    this.seesPlayer = snapshot.seesPlayer;
+    this.lastSeen.set(snapshot.lastSeenX, 0, snapshot.lastSeenZ);
+    this.model.root.visible = snapshot.state !== "DORMANT";
+    this.sync();
+    let mode: "idle" | "walk" | "investigate" | "search" | "run" | "attack" | "stare" = "idle";
+    if (snapshot.state === "SCRIPTED") mode = "stare";
+    else if (snapshot.state === "CHASE") mode = snapshot.speed > 0.1 ? "run" : "attack";
+    else if (snapshot.state === "ATTACK") mode = "attack";
+    else if (snapshot.state === "INVESTIGATE") mode = snapshot.speed > 0.1 ? "walk" : "investigate";
+    else if (snapshot.state === "SEARCH") mode = snapshot.speed > 0.1 ? "walk" : "search";
+    else if (snapshot.speed > 0.1) mode = "walk";
+    this.model.animate(dt, t, snapshot.speed, mode, camPos);
   }
 
   pendingLocker: Locker | null = null;

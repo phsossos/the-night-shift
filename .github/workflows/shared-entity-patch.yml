@@ -1,0 +1,70 @@
+name: Build shared entity patch
+on:
+  push:
+    branches:
+      - patch/shared-entity-sync-v1
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: npm
+      - run: npm ci
+      - name: Build web client
+        run: npm run build
+      - name: Type-check client
+        run: npx tsc --noEmit
+      - name: Test shared entity relay
+        shell: bash
+        run: |
+          npm run server > /tmp/the-last-shift-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if (echo > /dev/tcp/127.0.0.1/2567) >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          node tests/entity-sync.cjs
+      - name: Assemble overwrite patch
+        shell: bash
+        run: |
+          set -e
+          mkdir -p patch-root
+          for file in server/index.ts src/net/protocol.ts src/net/Multiplayer.ts src/enemy/Perception.ts src/enemy/EntityAI.ts src/game/Game.ts tests/entity-sync.cjs; do
+            mkdir -p "patch-root/$(dirname "$file")"
+            cp "$file" "patch-root/$file"
+          done
+          cat > patch-root/PATCH-INSTRUCTIONS-VI.txt <<'EOF'
+          THE LAST SHIFT - SHARED ENTITY PATCH V1
+          
+          CACH DUNG:
+          1. Giai nen ZIP vao thu muc goc cua repository the-night-shift.
+          2. Cho phep ghi de cac file trung ten, khong xoa cac file khac.
+          3. Commit va push len nhanh main.
+          4. Server multiplayer can duoc deploy lai cung voi frontend.
+          
+          THAY DOI:
+          - Server bau mot client authority duy nhat cho AI trong moi phong.
+          - Server chi nhan snapshot/su kien tu authority va phat cho ca phong.
+          - Client khac chi render snapshot, khong tu chay AI rieng.
+          - AI authority xet nguoi choi trong cung zone, khong chi nguoi host.
+          - Pause/Inventory/Puzzle cua mot nguoi khong dung AI chung.
+          - Neu authority roi phong, server chuyen quyen cho nguoi dang ket noi tiep theo.
+          
+          KIEM TRA:
+          - tests/entity-sync.cjs kiem tra election, snapshot relay, event relay va hand-off.
+          - Branch artifact chi duoc tao neu build, type-check va test deu thanh cong.
+          EOF
+          (cd patch-root && zip -qr "$GITHUB_WORKSPACE/shared-entity-sync-v1.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shared-entity-sync-v1
+          path: shared-entity-sync-v1.zip
+          retention-days: 7
