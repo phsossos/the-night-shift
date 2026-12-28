@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: the-last-shift-multiplayer
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm run server
+    autoDeploy: true

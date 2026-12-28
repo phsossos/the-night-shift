@@ -1,0 +1,10 @@
+const {chromium}=require('playwright');
+exports.open=async(w=1280,h=720,q='medium')=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required']});
+const p=await b.newPage({viewport:{width:w,height:h}});const errs=[];
+p.on('console',m=>{if(m.type()==='error'||m.type()==='warning')errs.push(m.type()+': '+m.text().slice(0,300))});p.on('pageerror',e=>errs.push('PAGEERR '+e.stack.slice(0,500)));p.on('requestfailed',r=>errs.push('REQFAIL '+r.url().slice(0,100)));
+await p.addInitScript(q=>{if(!sessionStorage.x){sessionStorage.x=1;localStorage.clear();localStorage.setItem('tls.settings',JSON.stringify({quality:q}))}},q);
+await p.goto(require('url').pathToFileURL(require('path').join(__dirname,'..','dist','index.html')).href+'?debug');
+await p.waitForFunction(()=>window.__tls,null,{timeout:120000});await p.evaluate(()=>{window.__tls.manual=true;
+window.sim=(sec,dt=0.05)=>{const g=__tls;for(let t=0;t<sec;t+=dt)g.step(dt)};
+window.shot=()=>{__tls.render()};});return {b,p,errs}};
+exports.shot=async(p,n)=>{await p.evaluate(()=>{__tls.render()});await p.waitForTimeout(100);await p.screenshot({path:require('os').tmpdir()+'/'+n+'.png',timeout:120000})};

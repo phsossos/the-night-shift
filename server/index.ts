@@ -1,0 +1,144 @@
+/** THE LAST SHIFT co-op server (Colyseus). `npm run server` */
+import { Server, Room, type Client, WebSocketTransport } from "colyseus";
+import { schema, t } from "@colyseus/schema";
+import { ITEMS } from "../src/story/Items.ts";
+import {
+  ACTION_NAMES, DOOR_STATES, MAX_PLAYERS, PORT, ROOM_NAME, SPAWNS, ZONE_NAMES,
+  emptySharedWorld, type DoorState, type PlayerUpdate, type SharedWorldState,
+} from "../src/net/protocol.ts";
+
+const Player = schema({
+  name: t.string(), slot: t.uint8(), connected: t.boolean(),
+  x: t.float32(), y: t.float32(), z: t.float32(), yaw: t.float32(), pitch: t.float32(),
+  zone: t.string(), action: t.string(), crouch: t.boolean(), running: t.boolean(), flashlight: t.boolean(), downed: t.boolean(), hidden: t.boolean(),
+}, "Player");
+
+const State = schema({ players: t.map(Player) }, "ShiftState");
+
+const num = (v: unknown, lo: number, hi: number, fallback: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+const safeKey = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9_]{1,48}$/.test(v) && !["__proto__", "prototype", "constructor"].includes(v);
+const BATTERY_IDS = new Set(["battery_a", "battery_b", "battery_c", "battery_d", "battery_e", "battery_f"]);
+const safeItem = (v: unknown): v is string => typeof v === "string" &&
+  /^[a-zA-Z0-9_-]{1,48}$/.test(v) && (Object.prototype.hasOwnProperty.call(ITEMS, v) || BATTERY_IDS.has(v));
+const safeConsumable = (v: unknown): v is string => typeof v === "string" && BATTERY_IDS.has(v);
+
+function copyShared(s: SharedWorldState): SharedWorldState {
+  return { flags: { ...s.flags }, inventory: [...s.inventory], consumed: [...s.consumed], doors: { ...s.doors } };
+}
+
+class ShiftRoom extends Room {
+  maxClients = MAX_PLAYERS;
+  state: any = new State();
+  patchRate = 50;
+  maxMessagesPerSecond = 40;
+  private sharedWorld: SharedWorldState = emptySharedWorld();
+
+  onCreate() {
+    this.onMessage("update", (client: Client, m: Partial<PlayerUpdate>) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || !m || typeof m !== "object") return;
+      p.x = num(m.x, -500, 500, p.x);
+      p.z = num(m.z, -500, 500, p.z);
+      p.y = num(m.y, 0, 3, 0);
+      p.yaw = num(m.yaw, -Math.PI * 4, Math.PI * 4, p.yaw);
+      p.pitch = num(m.pitch, -1.6, 1.6, 0);
+      const zone = m.zone;
+      if (zone && ZONE_NAMES.includes(zone)) p.zone = zone;
+      p.action = ACTION_NAMES.includes(m.action!) ? m.action : "";
+      p.crouch = m.crouch === true;
+      p.running = m.running === true;
+      p.flashlight = m.flashlight === true;
+      p.downed = m.downed === true;
+      p.hidden = m.hidden === true;
+    });
+
+    this.onMessage("world:request", (client: Client) => {
+      if (this.state.players.has(client.sessionId)) client.send("world:state", copyShared(this.sharedWorld));
+    });
+
+    this.onMessage("world:patch", (client: Client, patch: Partial<SharedWorldState>) => {
+      if (!this.state.players.has(client.sessionId) || !patch || typeof patch !== "object") return;
+      let changed = false;
+      if (patch.flags && typeof patch.flags === "object") {
+        for (const [key, value] of Object.entries(patch.flags).slice(0, 256)) {
+          if (safeKey(key) && value === true && !this.sharedWorld.flags[key]) {
+            this.sharedWorld.flags[key] = true;
+            changed = true;
+          }
+        }
+      }
+      if (Array.isArray(patch.consumed)) {
+        for (const id of patch.consumed.slice(0, 16)) {
+          if (!safeConsumable(id) || this.sharedWorld.consumed.includes(id)) continue;
+          this.sharedWorld.consumed.push(id);
+          this.sharedWorld.inventory = this.sharedWorld.inventory.filter((item) => item !== id);
+          changed = true;
+        }
+      }
+      if (Array.isArray(patch.inventory)) {
+        for (const id of patch.inventory.slice(0, 96)) {
+          if (safeItem(id) && !this.sharedWorld.consumed.includes(id) && this.sharedWorld.inventory.length < 96 && !this.sharedWorld.inventory.includes(id)) {
+            this.sharedWorld.inventory.push(id);
+            changed = true;
+          }
+        }
+      }
+      if (patch.doors && typeof patch.doors === "object") {
+        for (const [id, state] of Object.entries(patch.doors).slice(0, 128)) {
+          if (!safeKey(id) || !DOOR_STATES.includes(state as DoorState)) continue;
+          if (this.sharedWorld.doors[id] !== state) {
+            this.sharedWorld.doors[id] = state as DoorState;
+            changed = true;
+          }
+        }
+      }
+      if (changed) this.broadcast("world:state", copyShared(this.sharedWorld));
+    });
+  }
+
+  onJoin(client: Client, options: { name?: unknown }) {
+    const taken = new Set<number>();
+    this.state.players.forEach((p: any) => taken.add(p.slot));
+    let slot = 0;
+    while (taken.has(slot) && slot < MAX_PLAYERS) slot++;
+    if (slot >= MAX_PLAYERS) throw new Error("Room is full");
+    const p = new Player();
+    const name = typeof options?.name === "string" ? options.name.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16) : "";
+    Object.assign(p, {
+      name: name || `Explorer ${slot + 1}`, slot, connected: true,
+      x: SPAWNS[slot][0], y: 0, z: SPAWNS[slot][1], yaw: 0, pitch: 0,
+      zone: "surface", action: "", crouch: false, running: false, flashlight: true, downed: false, hidden: false,
+    });
+    this.state.players.set(client.sessionId, p);
+    // A late joiner receives the canonical room progress before taking control.
+    client.send("world:state", copyShared(this.sharedWorld));
+  }
+
+  /** Hold the seat briefly so the SDK can reconnect automatically after a network drop. */
+  async onDrop(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (p) p.connected = false;
+    try {
+      await this.allowReconnection(client, 30);
+    } catch {
+      /* timed out: onLeave removes the player */
+    }
+  }
+
+  onReconnect(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (p) p.connected = true;
+    client.send("world:state", copyShared(this.sharedWorld));
+  }
+
+  onLeave(client: Client) {
+    this.state.players.delete(client.sessionId);
+  }
+}
+
+const port = Number(process.env.PORT) || PORT;
+const game = new Server({ transport: new WebSocketTransport() });
+game.define(ROOM_NAME, ShiftRoom).filterBy(["code"]);
+await game.listen(port, "0.0.0.0");
+console.log(`THE LAST SHIFT co-op server listening on port ${port}`);
