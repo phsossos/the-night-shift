@@ -76,6 +76,16 @@ async function unlockSecret(page, password) {
     );
     check("late joiner receives room chat history", await clients[2].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Team check: basement route clear")));
 
+    // Confirm a normal shared spawn is active before the host turns it off.
+    const spawned = await clients[0].page.evaluate(() => {
+      const g = window.__tls;
+      g.spawnEntity(0, 10, [[-10, 10], [10, 10]]);
+      return g.ai.state === "PATROL";
+    });
+    await stepAll(clients, 18);
+    const replicatedSpawn = await clients[1].page.evaluate(() => window.__tls.mp.latestEntityState.state === "PATROL");
+    check("normal entity can spawn before test mode", spawned && replicatedSpawn);
+
     // The password gate must reject incorrect codes and reveal the control only for 1836.
     await unlockSecret(clients[0].page, "0000");
     const rejected = await clients[0].page.locator(".secret-controls").evaluate((node) => node.classList.contains("hidden"));
@@ -95,7 +105,8 @@ async function unlockSecret(page, password) {
     const hostState = await clients[0].page.evaluate(() => window.__tls.ai.state);
     const followerHidden = await clients[1].page.evaluate(() => !window.__tls.ai.model.root.visible);
     check("host despawns current entity when suppression is enabled", hostState === "DORMANT", hostState);
-    check("other players hide the shared entity too", followerHidden);
+    const followerState = await clients[1].page.evaluate(() => window.__tls.mp.latestEntityState.state);
+    check("other players receive the dormant entity state too", followerHidden && followerState === "DORMANT", followerState);
 
     // A non-authority player can unlock the panel but cannot change the room switch.
     await unlockSecret(clients[1].page, "1836");
