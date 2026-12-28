@@ -41,6 +41,10 @@ export class EntityAI {
   /** Only the elected room authority may mutate the simulation. */
   authority = true;
   targetId = "";
+  private remoteTarget = new THREE.Vector3();
+  private remoteFacing = 0;
+  private remoteHasSnapshot = false;
+  private remoteMode: "idle" | "walk" | "investigate" | "search" | "run" | "attack" | "stare" = "idle";
   onCatch: (targetId: string) => void = () => {};
   onSpot: (targetId: string) => void = () => {};
 
@@ -140,6 +144,15 @@ export class EntityAI {
       this.set("SEARCH");
       this.searchLeft = 4;
     }
+    this.detect = 0;
+  }
+
+  /** Remote locker event: the owner client does not have the other player's Locker instance. */
+  playerHidAt(outside: THREE.Vector3, playerId: string) {
+    if (!this.authority || !this.chasing || this.targetId !== playerId) return;
+    this.lastSeen.copy(outside);
+    this.set("SEARCH");
+    this.searchLeft = 4;
     this.detect = 0;
   }
 
@@ -336,24 +349,39 @@ export class EntityAI {
   }
 
   /** Render an authoritative snapshot without running a second local AI simulation. */
-  applySnapshot(snapshot: EntitySnapshot, dt: number, t: number, camPos: THREE.Vector3) {
+  applySnapshot(snapshot: EntitySnapshot, _dt: number, _t: number, _camPos: THREE.Vector3) {
+    const next = new THREE.Vector3(snapshot.x, 0, snapshot.z);
+    if (!this.remoteHasSnapshot || this.state === "DORMANT" || this.state === "SCRIPTED" || this.state !== snapshot.state || this.pos.distanceTo(next) > 6) {
+      this.pos.copy(next);
+      this.facing = snapshot.facing;
+    }
+    this.remoteTarget.copy(next);
+    this.remoteFacing = snapshot.facing;
+    this.remoteHasSnapshot = true;
     this.state = snapshot.state;
-    this.pos.set(snapshot.x, 0, snapshot.z);
-    this.facing = snapshot.facing;
     this.speed = snapshot.speed;
     this.targetId = snapshot.targetId;
     this.seesPlayer = snapshot.seesPlayer;
     this.lastSeen.set(snapshot.lastSeenX, 0, snapshot.lastSeenZ);
     this.model.root.visible = snapshot.state !== "DORMANT";
     this.sync();
-    let mode: "idle" | "walk" | "investigate" | "search" | "run" | "attack" | "stare" = "idle";
-    if (snapshot.state === "SCRIPTED") mode = "stare";
-    else if (snapshot.state === "CHASE") mode = snapshot.speed > 0.1 ? "run" : "attack";
-    else if (snapshot.state === "ATTACK") mode = "attack";
-    else if (snapshot.state === "INVESTIGATE") mode = snapshot.speed > 0.1 ? "walk" : "investigate";
-    else if (snapshot.state === "SEARCH") mode = snapshot.speed > 0.1 ? "walk" : "search";
-    else if (snapshot.speed > 0.1) mode = "walk";
-    this.model.animate(dt, t, snapshot.speed, mode, camPos);
+    if (snapshot.state === "SCRIPTED") this.remoteMode = "stare";
+    else if (snapshot.state === "CHASE") this.remoteMode = snapshot.speed > 0.1 ? "run" : "attack";
+    else if (snapshot.state === "ATTACK") this.remoteMode = "attack";
+    else if (snapshot.state === "INVESTIGATE") this.remoteMode = snapshot.speed > 0.1 ? "walk" : "investigate";
+    else if (snapshot.state === "SEARCH") this.remoteMode = snapshot.speed > 0.1 ? "walk" : "search";
+    else this.remoteMode = snapshot.speed > 0.1 ? "walk" : "idle";
+  }
+
+  /** Smoothly follow the room-authority snapshots between network packets. */
+  updateRemote(dt: number, t: number, camPos: THREE.Vector3) {
+    if (this.authority || !this.remoteHasSnapshot) return;
+    const k = 1 - Math.exp(-dt * 18);
+    this.pos.lerp(this.remoteTarget, k);
+    const diff = Math.atan2(Math.sin(this.remoteFacing - this.facing), Math.cos(this.remoteFacing - this.facing));
+    this.facing += diff * k;
+    this.sync();
+    this.model.animate(dt, t, this.speed, this.remoteMode, camPos);
   }
 
   pendingLocker: Locker | null = null;

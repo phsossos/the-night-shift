@@ -16,7 +16,7 @@ export const DOOR_STATES: readonly DoorState[] = ["locked", "closed", "open"];
 
 export type EntityAIState = "IDLE" | "PATROL" | "INVESTIGATE" | "SEARCH" | "CHASE" | "ATTACK" | "RETURN" | "SCRIPTED" | "DORMANT";
 export const ENTITY_AI_STATES: readonly EntityAIState[] = ["IDLE", "PATROL", "INVESTIGATE", "SEARCH", "CHASE", "ATTACK", "RETURN", "SCRIPTED", "DORMANT"];
-export type EntityEventName = "spot" | "catch";
+export type EntityEventName = "spot" | "catch" | "hide";
 
 export interface EntitySnapshot {
   zone: ZoneName;

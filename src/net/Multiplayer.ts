@@ -65,7 +65,8 @@ export class Multiplayer {
   onConnectionStatus: (status: "reconnecting" | "connected") => void = () => {};
   onEntityOwner: (ownerId: string) => void = () => {};
   onEntityState: (state: EntitySnapshot) => void = () => {};
-  onEntityEvent: (event: EntityEvent) => void = () => {};
+  onEntityEvent: (event: EntityEvent & { x?: number; z?: number }) => void = () => {};
+  onEntityNoise: (noise: { playerId: string; x: number; z: number; zone: ZoneName; radius: number }) => void = () => {};
   private room: Room | null = null;
   private entityOwner = "";
   private entityState = emptyEntitySnapshot();
@@ -149,7 +150,16 @@ export class Multiplayer {
       if (!raw || typeof raw !== "object") return;
       const event = (raw as any).event;
       const targetId = typeof (raw as any).targetId === "string" ? (raw as any).targetId.slice(0, 64) : "";
-      if ((event === "spot" || event === "catch") && targetId) this.onEntityEvent({ event: event as EntityEventName, targetId });
+      if ((event === "spot" || event === "catch" || event === "hide") && targetId)
+        this.onEntityEvent({ event: event as EntityEventName, targetId, x: typeof (raw as any).x === "number" ? (raw as any).x : undefined, z: typeof (raw as any).z === "number" ? (raw as any).z : undefined });
+    });
+    room.onMessage("entity:noise", (raw: unknown) => {
+      if (!this.entityAuthority || !raw || typeof raw !== "object") return;
+      const noise = raw as any;
+      if (typeof noise.playerId !== "string" || typeof noise.x !== "number" || typeof noise.z !== "number") return;
+      const zone: ZoneName = noise.zone === "basement" || noise.zone === "sewer" ? noise.zone : "surface";
+      const radius = typeof noise.radius === "number" ? Math.max(0, Math.min(60, noise.radius)) : 0;
+      if (radius > 0) this.onEntityNoise({ playerId: noise.playerId, x: noise.x, z: noise.z, zone, radius });
     });
     room.onDrop(() => this.onConnectionStatus("reconnecting"));
     room.onReconnect(() => {
@@ -215,9 +225,16 @@ export class Multiplayer {
     this.room.send("entity:state", snapshot);
   }
 
-  sendEntityEvent(event: EntityEventName, targetId: string) {
-    if (!this.room || !this.entityAuthority || !targetId) return;
-    this.room.send("entity:event", { event, targetId });
+  sendEntityEvent(event: EntityEventName, targetId: string, details?: { x: number; z: number }) {
+    if (!this.room || !targetId) return;
+    if (event !== "hide" && !this.entityAuthority) return;
+    this.room.send("entity:event", { event, targetId, ...(details ?? {}) });
+  }
+
+  /** The server forwards a player's noise using that player's current server-approved position. */
+  sendEntityNoise(radius: number) {
+    if (!this.room) return;
+    this.room.send("entity:noise", { radius: Math.max(0, Math.min(60, radius)) });
   }
 
   private sync(state: any) {

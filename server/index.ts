@@ -126,11 +126,32 @@ class ShiftRoom extends Room {
       this.broadcast("entity:state", { ...this.entityState });
     });
 
-    this.onMessage("entity:event", (client: Client, raw: { event?: unknown; targetId?: unknown }) => {
-      if (client.sessionId !== this.entityOwner || !raw || typeof raw !== "object") return;
+    this.onMessage("entity:event", (client: Client, raw: { event?: unknown; targetId?: unknown; x?: unknown; z?: unknown }) => {
+      if (!raw || typeof raw !== "object") return;
       const event = raw.event;
       const targetId = typeof raw.targetId === "string" && this.state.players.has(raw.targetId) ? raw.targetId : "";
-      if ((event === "spot" || event === "catch") && targetId) this.broadcast("entity:event", { event, targetId });
+      if (!targetId) return;
+      if (event === "hide") {
+        if (targetId !== client.sessionId || !this.entityOwner) return;
+        const x = num(raw.x, -500, 500, this.state.players.get(targetId).x);
+        const z = num(raw.z, -500, 500, this.state.players.get(targetId).z);
+        const owner = this.clients.find((candidate) => candidate.sessionId === this.entityOwner);
+        owner?.send("entity:event", { event, targetId, x, z });
+        return;
+      }
+      if (client.sessionId !== this.entityOwner) return;
+      if (event === "spot" || event === "catch") this.broadcast("entity:event", { event, targetId });
+    });
+
+    this.onMessage("entity:noise", (client: Client, raw: { radius?: unknown }) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player || !this.entityOwner) return;
+      const radius = num(raw?.radius, 0, 60, 0);
+      if (radius <= 0) return;
+      const owner = this.clients.find((candidate) => candidate.sessionId === this.entityOwner);
+      owner?.send("entity:noise", {
+        playerId: client.sessionId, x: player.x, z: player.z, zone: player.zone, radius,
+      });
     });
   }
 
