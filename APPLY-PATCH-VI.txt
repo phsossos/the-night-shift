@@ -1,0 +1,25 @@
+THE LAST SHIFT V7.6.2 — LATE JOIN SPAWN FIX
+
+This is a source overlay patch. Extract the archive into the ROOT of your existing the-night-shift repository and overwrite matching files.
+
+Files included:
+- server/index.ts
+- src/net/protocol.ts
+- src/net/Multiplayer.ts
+- src/game/Game.ts
+- tests/multiplayer.cjs
+
+After extracting:
+1. Open the repository in GitHub Desktop.
+2. Check that the five paths above appear as changed files.
+3. Commit with message: Fix late join spawn location
+4. Push origin to branch main.
+5. Wait for Render to deploy the new commit (render.yaml has autoDeploy: true).
+6. Because the Netlify site is currently deployed manually, build the updated frontend from this source with Node.js 22.18+ using `npm ci --include=dev && npm run build`, then upload the CONTENTS of dist (not the source ZIP) to Netlify.
+
+Expected behavior:
+- The first player currently remaining in the room is the spawn anchor.
+- A later joiner gets that player's latest server-received x/z, zone and yaw.
+- The client teleports to the assigned spawn and saves it as that player's co-op checkpoint.
+
+Do not upload this ZIP file itself to GitHub or Netlify.
