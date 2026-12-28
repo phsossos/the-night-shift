@@ -58,15 +58,35 @@ async function unlockSecret(page, password) {
     const follower = await clients[1].page.evaluate(() => window.__tls.mp.entityAuthority);
     check("first player is the room authority", authority && !follower);
 
-    // Chat is sent through the actual in-game form and relayed to everyone.
+    // First isolate the server relay from the UI submit path.
+    const roomReady = await clients[0].page.evaluate(() => !!window.__tls.mp.room && window.__tls.mp.active);
+    check("host multiplayer transport is ready", roomReady);
+    await clients[0].page.evaluate(() => window.__tls.mp.room.send("chat:send", { text: "Wire check: room relay" }));
+    await until(
+      () => clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Wire check: room relay")),
+      "server chat relay",
+    );
+    check("server relays chat messages to another player", await clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Shift Host: Wire check: room relay")));
+
+    // Now verify the actual input and Enter key call the same send path.
+    await clients[0].page.evaluate(() => {
+      const mp = window.__tls.mp;
+      const original = mp.sendChat.bind(mp);
+      window.__chatSendCalls = [];
+      mp.sendChat = (text) => { window.__chatSendCalls.push(text); original(text); };
+    });
     await clients[0].page.locator(".chat-toggle").click();
     await clients[0].page.locator(".chat-input").fill("Team check: basement route clear");
     await clients[0].page.locator(".chat-input").press("Enter");
     await until(
-      () => clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Team check: basement route clear")),
-      "chat relay to second player",
+      () => clients[0].page.evaluate(() => window.__chatSendCalls?.includes("Team check: basement route clear")),
+      "UI chat submit callback",
     );
-    check("chat message appears on another player", await clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Shift Host: Team check: basement route clear")));
+    await until(
+      () => clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Team check: basement route clear")),
+      "chat relay from UI to second player",
+    );
+    check("chat input sends messages to the whole room", await clients[1].page.locator(".mp-chat-log").textContent().then((v) => v.includes("Shift Host: Team check: basement route clear")));
 
     // A late joiner receives the latest room chat history.
     clients.push(await client("Late Joiner", room));
