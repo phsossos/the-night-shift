@@ -240,8 +240,9 @@ export class Multiplayer {
       if (this.room !== room) return;
       this.room = null;
       this.entityOwner = "";
+      const wasDisabled = this.entitySpawningDisabled;
       this.entitySpawningDisabled = false;
-      this.onEntitySpawningDisabled(false);
+      if (wasDisabled) this.onEntitySpawningDisabled(false);
       this.clear();
       this.onLost();
     });
@@ -389,8 +390,9 @@ export class Multiplayer {
     this.sentSharedWorld = emptySharedWorld();
     this.entityOwner = "";
     this.entityState = emptyEntitySnapshot();
+    const wasDisabled = this.entitySpawningDisabled;
     this.entitySpawningDisabled = false;
-    this.onEntitySpawningDisabled(false);
+    if (wasDisabled) this.onEntitySpawningDisabled(false);
     this.entitySendAt = 0;
     void room?.leave();
   }
