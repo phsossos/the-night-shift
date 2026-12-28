@@ -48,7 +48,10 @@ const shot = async (c, file) => {
   await run(all, 2);
   let ra = (await remote(a))[0], rb = (await remote(b))[0];
   check("each client sees the other", ra?.name === "Bea" && rb?.name === "Alice");
-  check("separate spawn points", Math.hypot(ra.x - rb.x, ra.z - rb.z) > 1, `${ra.x.toFixed(2)} / ${rb.x.toFixed(2)}`);
+  const initialSpawn = await a.page.evaluate(() => ({ x: window.__tls.player.pos.x, z: window.__tls.player.pos.z }));
+  const secondSpawn = await b.page.evaluate(() => ({ x: window.__tls.player.pos.x, z: window.__tls.player.pos.z }));
+  check("second player joins at first player's spawn", Math.hypot(initialSpawn.x - secondSpawn.x, initialSpawn.z - secondSpawn.z) < 0.15,
+    `${initialSpawn.x.toFixed(2)},${initialSpawn.z.toFixed(2)} / ${secondSpawn.x.toFixed(2)},${secondSpawn.z.toFixed(2)}`);
   check("idle state, torch lit", ra.state === "idle" && ra.light > 0, `${ra.state} ${ra.light.toFixed(0)}`);
 
   // Room progression is shared without copying player positions or single-player saves.
@@ -127,12 +130,28 @@ const shot = async (c, file) => {
   await shot(a, "remote-interact.png");
   await run(all, 2);
 
+  // Move the first player into another zone before the third player joins.
+  // The late joiner must inherit this current location, not the surface lobby spawn.
+  await a.page.evaluate(() => window.__tls.teleport("basement", 116.4, -5.2, 1.15));
+  await run(all, 2);
+  const anchorSpawn = await a.page.evaluate(() => ({
+    x: window.__tls.player.pos.x, z: window.__tls.player.pos.z,
+    zone: window.__tls.data.zone, yaw: window.__tls.player.yaw,
+  }));
+
   // third client, then leave
   const c = await client("Cara", room);
   all.push(c);
   await c.page.evaluate(() => { window.__tls.ai.despawn(); window.__tls.director.update = () => {}; });
   await run(all, 2);
+  const lateSpawn = await c.page.evaluate(() => ({
+    x: window.__tls.player.pos.x, z: window.__tls.player.pos.z,
+    zone: window.__tls.data.zone, yaw: window.__tls.player.yaw,
+  }));
   check("three players", (await remote(a)).length === 2 && (await remote(c)).length === 2);
+  check("late joiner spawns beside first player in the current zone",
+    Math.hypot(anchorSpawn.x - lateSpawn.x, anchorSpawn.z - lateSpawn.z) < 0.15 && lateSpawn.zone === anchorSpawn.zone && Math.abs(lateSpawn.yaw - anchorSpawn.yaw) < 0.05,
+    `${lateSpawn.zone} ${lateSpawn.x.toFixed(2)},${lateSpawn.z.toFixed(2)} yaw ${lateSpawn.yaw.toFixed(2)}`);
   check("late joiner receives canonical progression", await c.page.evaluate(() => {
     const g = window.__tls;
     return !!g.data.flags.got_floor_plan && g.data.inv.includes("floor_plan") && !g.data.inv.includes("battery_a") && g.world.doors.gate.state === "closed";
@@ -147,6 +166,10 @@ const shot = async (c, file) => {
   await c.page.evaluate((r) => window.__tls.joinMultiplayer("ws://localhost:2567", "Cara", r), room);
   await run(all, 1.5);
   check("rejoin", (await remote(a)).length === 2);
+  const rejoinedSpawn = await c.page.evaluate(() => ({ x: window.__tls.player.pos.x, z: window.__tls.player.pos.z, zone: window.__tls.data.zone }));
+  check("rejoining player returns to its assigned room spawn",
+    Math.hypot(anchorSpawn.x - rejoinedSpawn.x, anchorSpawn.z - rejoinedSpawn.z) < 0.15 && rejoinedSpawn.zone === anchorSpawn.zone,
+    `${rejoinedSpawn.zone} ${rejoinedSpawn.x.toFixed(2)},${rejoinedSpawn.z.toFixed(2)}`);
 
   // abrupt network drop: the seat is held and the client reconnects by itself
   await c.page.evaluate(() => window.__tls.mp.room.connection.transport.ws.close(4010));

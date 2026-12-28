@@ -26,7 +26,7 @@ import { cameraPuzzle, codePuzzle, generatorPuzzle } from "../puzzles/Puzzles";
 import { itemDef } from "../story/Items";
 import { Multiplayer } from "../net/Multiplayer";
 import { disposeCharacterAsset } from "../character/CharacterAsset";
-import { ActionName, PlayerUpdate, PORT, SPAWNS, SharedWorldState } from "../net/protocol";
+import { ActionName, PlayerUpdate, PORT, SharedWorldState } from "../net/protocol";
 
 const ZONE_LOOK: Record<ZoneId, { fog: number; density: number; sky: number; ground: number; amb: number }> = {
   surface: { fog: 0x070b0f, density: 0.033, sky: 0x6c7f92, ground: 0x23201a, amb: 0.42 },
@@ -535,13 +535,15 @@ export class Game implements Host {
     });
   }
 
-  /** Co-op session: flags, pickups and doors are shared; each player keeps a local position and checkpoint. */
+  /** Co-op session: progression is shared; new arrivals use the first player as their room spawn anchor. */
   async joinMultiplayer(url: string, name: string, code: string) {
     this.audio.init();
     this.mpWorldReady = false;
     const spawn = await this.mp.join(url, name, code);
     const data = newGameData();
-    data.pos = [spawn[0], spawn[1]];
+    data.pos = [spawn.x, spawn.z];
+    data.zone = spawn.zone;
+    data.yaw = spawn.yaw;
     this.mpCheckpoint = JSON.parse(JSON.stringify(data));
     this.startFrom(data, true);
     // Mark ready before applying the cached snapshot so a world:state arriving
@@ -674,9 +676,9 @@ export class Game implements Host {
     this.audio.init();
     let d = SaveManager.loadGame();
     if (this.mp.active && this.mpCheckpoint) {
+      // In co-op the checkpoint is the exact room spawn assigned on join.
+      // This also preserves a late joiner's zone and avoids resetting them to a lobby slot.
       d = JSON.parse(JSON.stringify(this.mpCheckpoint)) as GameData;
-      // come back at your own spawn point, not on top of a team mate
-      if (d.zone === "surface" && d.checkpoint === "start") d.pos = [...SPAWNS[this.mp.slot]];
     }
     if (!d) return this.newGame();
     delete d.flags.__intro;

@@ -47,3 +47,9 @@ THE LAST SHIFT V7.6 — RESOLUTION + WORLD PLACEMENT PATCH
 - Grounded IV stand base, added feet under drawer units, and added wall brackets for wall-mounted extinguishers.
 - Added `netlify.toml` and `.nvmrc` so a Git-connected Netlify site installs with Node 22.18 and runs the Vite single-file build.
 - Validation limitation: npm install could not complete in the authoring environment because registry DNS lookups failed with `EAI_AGAIN`; the static Netlify build must be run by Netlify or in a network-enabled Node 22.18+ environment.
+
+V7.6.1 late-join spawn fix
+- Server keeps room join order and uses the first player still in the room as the spawn anchor.
+- New players spawn at that anchor's latest position, zone, and facing direction.
+- Co-op checkpoint reload returns players to their assigned join spawn rather than the old hard-coded slot spawn.
+- Multiplayer integration test now covers a third player joining after the host has moved to the basement.

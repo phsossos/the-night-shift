@@ -3,7 +3,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import { CharacterTemplate, loadCharacter } from "../character/CharacterAsset";
 import { RemotePlayer } from "./RemotePlayer";
 import {
-  DOOR_STATES, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ, SPAWNS, SharedWorldState,
+  DOOR_STATES, JoinSpawn, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ, SharedWorldState,
   WORLD_SYNC_HZ, emptySharedWorld,
 } from "./protocol";
 
@@ -74,8 +74,8 @@ export class Multiplayer {
     }
   }
 
-  /** Resolves with this player's spawn point. */
-  async join(url: string, name: string, code: string): Promise<[number, number]> {
+  /** Resolves with the room spawn selected by the server (anchored to the first player). */
+  async join(url: string, name: string, code: string): Promise<JoinSpawn> {
     this.leave();
     const attempt = ++this.attempt;
     this.sharedWorld = emptySharedWorld();
@@ -131,7 +131,13 @@ export class Multiplayer {
     }
 
     this.room = room;
-    this.slot = ((room.state as any).players.get(room.sessionId) as NetPlayer).slot;
+    const ownPlayer = (room.state as any).players.get(room.sessionId) as NetPlayer;
+    if (!ownPlayer) {
+      this.room = null;
+      void room.leave();
+      throw new Error("The server did not assign a player spawn.");
+    }
+    this.slot = ownPlayer.slot;
     room.onStateChange((s: any) => this.sync(s));
     room.onLeave(() => {
       if (this.room !== room) return;
@@ -140,7 +146,7 @@ export class Multiplayer {
       this.onLost();
     });
     this.sync(room.state);
-    return SPAWNS[this.slot];
+    return { x: ownPlayer.x, z: ownPlayer.z, yaw: ownPlayer.yaw, zone: ownPlayer.zone };
   }
 
   private sync(state: any) {

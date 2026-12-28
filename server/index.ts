@@ -33,6 +33,8 @@ class ShiftRoom extends Room {
   patchRate = 50;
   maxMessagesPerSecond = 40;
   private sharedWorld: SharedWorldState = emptySharedWorld();
+  /** Session IDs in join order; the oldest connected/reserved player anchors late-join spawns. */
+  private joinOrder: string[] = [];
 
   onCreate() {
     this.onMessage("update", (client: Client, m: Partial<PlayerUpdate>) => {
@@ -105,12 +107,25 @@ class ShiftRoom extends Room {
     if (slot >= MAX_PLAYERS) throw new Error("Room is full");
     const p = new Player();
     const name = typeof options?.name === "string" ? options.name.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 16) : "";
+
+    // The first player in the room is the spawn anchor. Late joiners appear at
+    // that player's latest server-approved position, including the current zone
+    // and facing direction, instead of a hard-coded per-slot lobby spawn.
+    const anchorId = this.joinOrder.find((id) => this.state.players.has(id));
+    const anchor = anchorId ? this.state.players.get(anchorId) : null;
+    const spawnX = anchor ? num(anchor.x, -500, 500, SPAWNS[slot][0]) : SPAWNS[slot][0];
+    const spawnZ = anchor ? num(anchor.z, -500, 500, SPAWNS[slot][1]) : SPAWNS[slot][1];
+    const spawnYaw = anchor ? num(anchor.yaw, -Math.PI * 4, Math.PI * 4, 0) : 0;
+    const spawnPitch = anchor ? num(anchor.pitch, -1.6, 1.6, 0) : 0;
+    const spawnZone = anchor && ZONE_NAMES.includes(anchor.zone) ? anchor.zone : "surface";
+
     Object.assign(p, {
       name: name || `Explorer ${slot + 1}`, slot, connected: true,
-      x: SPAWNS[slot][0], y: 0, z: SPAWNS[slot][1], yaw: 0, pitch: 0,
-      zone: "surface", action: "", crouch: false, running: false, flashlight: true, downed: false, hidden: false,
+      x: spawnX, y: 0, z: spawnZ, yaw: spawnYaw, pitch: spawnPitch,
+      zone: spawnZone, action: "", crouch: false, running: false, flashlight: true, downed: false, hidden: false,
     });
     this.state.players.set(client.sessionId, p);
+    this.joinOrder.push(client.sessionId);
     // A late joiner receives the canonical room progress before taking control.
     client.send("world:state", copyShared(this.sharedWorld));
   }
@@ -134,6 +149,7 @@ class ShiftRoom extends Room {
 
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
+    this.joinOrder = this.joinOrder.filter((id) => id !== client.sessionId);
   }
 }
 

@@ -29,9 +29,16 @@ export interface PlayerUpdate {
   hidden: boolean;
 }
 
+export interface JoinSpawn {
+  x: number;
+  z: number;
+  yaw: number;
+  zone: ZoneName;
+}
+
 export interface NetPlayer extends PlayerUpdate {
   name: string;
-  /** 0..MAX_PLAYERS-1, decides colour, badge and spawn point */
+  /** 0..MAX_PLAYERS-1, decides colour and badge */
   slot: number;
   connected: boolean;
 }
