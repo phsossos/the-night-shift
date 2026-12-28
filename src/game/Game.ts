@@ -558,6 +558,8 @@ export class Game implements Host {
   }
 
   private openSettings(back: () => void) {
+    // Closing team chat prevents its overlay from intercepting settings controls.
+    this.ui.closeChat(false);
     this.ui.settings(
       this.settings,
       () => this.applySettings(),
