@@ -1,9 +1,9 @@
 services:
   - type: web
-    name: the-last-shift-multiplayer
+    name: the-night-shift
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm ci
-    startCommand: npm run server
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
     autoDeploy: true
