@@ -18,11 +18,14 @@ import { disposeCharacterAsset, loadCharacter, type CharacterTemplate } from "..
 import { UI, el, button } from "../ui/UI";
 import { addMaterials, loadModels, type Act, type Level } from "./kit";
 import { buildLevels } from "./levels";
-import { makeKiller, type Human } from "./actors";
+import { Human } from "./actors";
+import { loadPeople, makeKiller, Person } from "./npc";
 import { Killer } from "./killer";
 import { Viewmodel } from "./viewmodel";
 import { Sound } from "./sound";
 import * as cine from "./cinematics";
+import { Hunt } from "./creatures";
+import { disturb, waterUniforms } from "./water";
 import { tr } from "./strings";
 import {
   DEADLINE, ENDING_IDS, KILLER_CLUES, MISSIONS, REQUIRED_EVIDENCE, SECRETS, confrontStep, currentMission, evidenceComplete,
@@ -51,11 +54,15 @@ export class Chapter2 {
   level!: Level;
   character!: CharacterTemplate;
   killer: Killer;
-  killerBody!: Human;
+  killerBody!: Person;
   cine: Timeline | null = null;
   /** extra per-frame visuals owned by the running cinematic */
-  cineActors: Human[] = [];
+  cineActors: (Human | Person)[] = [];
   cineProps: THREE.Object3D[] = [];
+  hunt!: Hunt;
+  private keyLight = new THREE.PointLight(0xffe4c8, 0, 7, 1.4);
+  private rimLight = new THREE.PointLight(0x8fb4ff, 0, 7, 1.4);
+  private rippleT = 0;
   focus: Act | null = null;
   camOn = false;
   blocking = false;
@@ -153,6 +160,7 @@ export class Chapter2 {
     addMaterials();
     await loadModels((p) => this.ui.loading(0.3 + p * 0.3, this.t("loading")));
     this.character = await loadCharacter();
+    await loadPeople((p) => this.ui.loading(0.6 + p * 0.1, this.t("loading")));
     try {
       await this.hands.load();
     } catch (err) {
@@ -169,9 +177,14 @@ export class Chapter2 {
       for (const d of Object.values(l.doors)) if (d.brace) d.brace.col.door = "brace";
       if (Object.values(l.doors).some((d) => d.brace)) this.navs[l.id] = new NavGrid(l.colliders, ...l.bounds);
     }
-    this.killerBody = makeKiller(this.character);
+    this.killerBody = makeKiller();
     this.killerBody.root.visible = false;
     this.scene.add(this.killerBody.root);
+    this.hunt = new Hunt();
+    for (const c of this.hunt.all) {
+      c.root.visible = false;
+      this.scene.add(c.root);
+    }
     this.vm = new Viewmodel(this.hands);
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -180,7 +193,7 @@ export class Chapter2 {
     pm.dispose();
     this.scene.fog = new THREE.FogExp2(0x000000, 0.02);
     this.scene.background = new THREE.Color();
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.flashLamp);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.flashLamp, this.keyLight, this.rimLight);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 90 });
@@ -246,6 +259,7 @@ export class Chapter2 {
     this.camera.fov = s.fov;
     this.renderer.toneMappingExposure = 1.15 * s.brightness;
     this.bloom.enabled = s.quality !== "low";
+    waterUniforms.uDetail.value = s.quality === "low" ? 0 : s.quality === "medium" ? 1 : 2;
     this.renderer.shadowMap.enabled = s.quality !== "low";
     if (this.ao) this.ao.enabled = s.quality === "high";
     this.resize();
@@ -587,6 +601,8 @@ export class Chapter2 {
     this.killerDelay = -1;
     this.clearCine(); // cinematic actors never follow the player into the next area
     for (const l of Object.values(this.levels)) l.group.visible = l.id === zone;
+    for (const c of this.hunt.all) c.root.visible = zone === "depths";
+    if (zone === "depths") this.hunt.reset(this.levels.depths.colliders);
     this.level = this.levels[zone];
     this.data.zone = zone;
     const sp = typeof at === "string" ? this.level.spawn[at] ?? this.level.spawn.start : at;
@@ -622,6 +638,7 @@ export class Chapter2 {
     const d = this.data;
     this.sound.zone(zone);
     if (zone === "office") cine.executive(this);
+    if (zone === "lobby") cine.residents(this);
     if (zone === "court" && this.flag("seen_court")) this.after(1.2, () => this.say("courtIn", 5));
     if (zone === "lobby") { this.flag("at_lobby"); if (this.flag("ding")) this.sound.ding(); }
     if (zone === "parking" && this.flag("at_parking")) this.after(2, () => { this.say("hunt", 5); this.sound.pa(); });
@@ -792,7 +809,7 @@ export class Chapter2 {
       case "office_exit":
         if (!d.flags.paid) return;
         this.flag("left_office");
-        return this.travel("flat", "start", () => this.say("flatIntro", 6));
+        return this.travel("flat", "start", () => cine.homecoming(this));
       case "boxes": case "laptop": case "suitcase": return packing(id);
       case "phone":
         if (!d.flags.packed) return this.say("notYet");
@@ -800,9 +817,8 @@ export class Chapter2 {
         this.modal(this.t("noticeTitle"), this.t("notice"), [[this.t("close"), () => {
           this.resume();
           if (this.flag("read_notice")) {
-            this.say("afterNotice", 7);
-            this.after(7.2, () => this.say("afterNotice2", 6));
             this.save("notice");
+            cine.notice(this);
           }
         }]], "c2-notice");
         return;
@@ -857,6 +873,7 @@ export class Chapter2 {
         this.noise(this.player.pos.clone(), 20);
         return this.save("relay");
       case "gate": return this.useGate();
+      case "resident": return cine.residentTalk(this);
       case "hatch":
         if (!trueReady(d)) return this.say("hatchLocked");
         this.save("hatch", false);
@@ -1157,14 +1174,7 @@ export class Chapter2 {
     const p = this.player;
     this.killer.yaw = Math.atan2(-(p.pos.x + 2.4), -(p.pos.z + 2.4));
     this.sound.bang(new THREE.Vector3(-11, 1, -6), 1);
-    this.mode = "CINE";
-    const t = new Timeline(9, () => {
-      this.cine = null;
-      this.choose(0);
-    });
-    t.at(0.2, () => this.say("confront1", 4)).at(4.4, () => this.say("confront2", 4.6));
-    t.frame = (_, dt) => p.lookAt(new THREE.Vector3(this.killer.pos.x, 1.6, this.killer.pos.z), Math.min(1, dt * 4));
-    this.cine = t;
+    cine.confront(this);
   }
 
   choose(step: number) {
@@ -1185,12 +1195,11 @@ export class Chapter2 {
     if (result === "continue") {
       this.sound.audio.tape();
       this.sound.audio.voice(this.t("tapeText"));
-      const t = new Timeline(17, () => { this.cine = null; this.choose(1); });
-      t.at(0.3, () => this.say("tapeText", 5)).at(5.5, () => this.say("confront3", 3))
-        .at(8.6, () => this.say("confront4", 5)).at(13.8, () => this.say("confront5", 3.2));
-      this.cine = t;
-      return;
+      return cine.confrontTape(this);
     }
+    this.clearCine();
+    this.camera.fov = this.settings.fov;
+    this.camera.updateProjectionMatrix();
     this.say("hostile", 3);
     this.mode = "PLAY";
     this.killer.state = "CHASE";
@@ -1418,8 +1427,32 @@ export class Chapter2 {
       }
     }
     for (const f of l.anim) f(this.time, dt);
+    waterUniforms.uTime.value = this.time;
+    if (l.id === "depths" && mode === "PLAY")
+      this.hunt.update(dt, this.time, { pos: this.player.pos, forward: this.forward(), speed: this.player.speed, crouching: this.player.crouching, light: this.hands.flashlight.on && this.data.inv.includes("torch") },
+        { audio: this.sound.audio, startle: (from) => this.startle(from) });
+    else if (l.id === "depths" && mode === "HIDE") for (const c of this.hunt.all) c.update(dt, this.time);
+    this.wade(dt);
     this.updateLights(dt);
     this.updateView(dt);
+  }
+
+  /** a creature got to her: a jolt and a shove, no damage */
+  private startle(from: THREE.Vector3) {
+    this.player.shake = 1;
+    this.hurtT = 1.2;
+    const away = this.player.pos.clone().sub(from).setY(0).setLength(6);
+    this.player.vel.copy(away);
+  }
+
+  /** ripples where she, and the man with her, touch water */
+  private wade(dt: number) {
+    if ((this.rippleT -= dt) > 0 || this.mode !== "PLAY") return;
+    this.rippleT = 0.22;
+    const p = this.player.pos, z = this.level.id;
+    const wet = z === "drain" || z === "depths" || this.level.group.children.some((o) => o.userData.puddle && Math.hypot(o.position.x - p.x, o.position.z - p.z) < 1.4);
+    if (wet && this.player.speed > 0.4) disturb(p.x, p.z);
+    if (this.killer.active && (z === "drain" || z === "depths") && this.killer.speed > 0.4) disturb(this.killer.pos.x, this.killer.pos.z);
   }
 
   private clockTick(dt: number) {
@@ -1471,6 +1504,17 @@ export class Chapter2 {
     }
   }
 
+  private cineLight() {
+    const on = this.mode === "CINE" && !this.chase;
+    const dim = this.data.zone === "office" || this.data.zone === "flat" || this.data.zone === "lobby" ? 0.45 : 1;
+    this.keyLight.intensity = on ? 2.6 * dim : 0;
+    this.rimLight.intensity = on ? 4 * dim : 0;
+    if (!on) return;
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0), f = this.forward();
+    this.keyLight.position.copy(this.camera.position).addScaledVector(right, 0.9).setY(this.camera.position.y + 0.6);
+    this.rimLight.position.copy(this.camera.position).addScaledVector(f, 3).addScaledVector(right, -1.4).setY(this.camera.position.y + 1);
+  }
+
   private updateView(dt: number) {
     const live = this.mode === "PLAY" || this.mode === "HIDE";
     const torch = this.data.inv.includes("torch");
@@ -1495,7 +1539,9 @@ export class Chapter2 {
     this.vm.update(dt, this.camera, { swing: this.attackT, blocking: this.blocking });
     f.distance = Math.min(this.beamReach(), this.focus ? 1.8 : 7);
     f.update(dt, this.camera, 100);
-    const lit = torch && f.on && (live || this.mode === "CINE") && this.data.zone !== "office";
+    // a lamp on the lens would blow out every close-up, so cinematics have their own key and rim
+    const lit = torch && f.on && (live || (this.mode === "CINE" && !!this.chase)) && this.data.zone !== "office";
+    this.cineLight();
     f.light.visible = lit;
     f.cone.visible = lit && !inFinder;
     f.light.intensity *= this.settings.flashPower * 0.55;

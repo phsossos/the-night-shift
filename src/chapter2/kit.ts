@@ -330,28 +330,6 @@ export function shelf(l: Level, x: number, z: number, w: number, alongZ = false)
   b.collide(x, z, alongZ ? 0.36 : w, alongZ ? w : 0.36, 0, 2.3);
 }
 
-export function car(l: Level, x: number, z: number, ry: number, paint: M) {
-  const b = l.b;
-  const c = Math.cos(ry), s = Math.sin(ry);
-  const at = (mat: M, lx: number, y: number, lz: number, w: number, h: number, d: number, r = 0.18, rx = 0) =>
-    b.soft(m(mat), x + lx * c + lz * s, y, z - lx * s + lz * c, w, h, d, ry, r, rx);
-  at(paint, 0, 0.62, 0, 1.86, 0.55, 4.4, 0.24);
-  at("darkGlass", 0, 1.12, -0.25, 1.68, 0.5, 2.3, 0.22);
-  at(paint, 0, 1.4, -0.35, 1.56, 0.09, 1.55, 0.05);
-  at("black", 0, 0.42, 0, 1.9, 0.24, 4.3, 0.08);
-  for (const lx of [-0.55, 0.55]) {
-    at("lamp", lx, 0.68, 2.19, 0.34, 0.1, 0.04, 0.02);
-    at("redGlow", lx, 0.72, -2.19, 0.34, 0.09, 0.04, 0.02);
-  }
-  for (const lx of [-0.85, 0.85])
-    for (const lz of [-1.45, 1.45]) {
-      b.cyl("rubber", x + lx * c + lz * s, 0.34, z - lx * s + lz * c, 0.34, 0.26, 20, 0, Math.PI / 2, 0.34, ry);
-      b.cyl("chrome", x + lx * 1.02 * c + lz * s, 0.34, z - lx * 1.02 * s + lz * c, 0.19, 0.27, 12, 0, Math.PI / 2, 0.19, ry);
-    }
-  const long = Math.abs(c) > 0.7;
-  b.collide(x, z, long ? 1.95 : 4.5, long ? 4.5 : 1.95, 0, 1.45);
-}
-
 export function palm(l: Level, x: number, z: number, h = 4) {
   const b = l.b;
   b.cyl("bark", x, h / 2, z, 0.17, h, 8, 0, 0, 0.1);

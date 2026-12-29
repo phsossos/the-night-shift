@@ -168,7 +168,8 @@ for (const [w, h] of [[844, 390], [740, 360]]) {
   await shot(p, "vi_menu");
   check("Vietnamese menu", /Trò chơi mới/.test(await p.textContent("#game")));
   await start(p);
-  check("no cinematic actor left behind in the lobby", await p.evaluate(() => window.__ch2.cineActors.length === 0));
+  // the two residents who now live in the lobby are expected; nothing from a finished cinematic may remain
+  check("no cinematic actor left behind in the lobby", await p.evaluate(() => window.__ch2.cineActors.every((a) => window.__ch2.data.zone === "lobby" && ["elder", "res_f"].includes(a.role))), await p.evaluate(() => window.__ch2.data.zone + " " + window.__ch2.cineActors.map((a) => a.role ?? "explorer")));
   await shot(p, "vi_hud");
   check("Vietnamese objective", /NHIỆM VỤ|MỤC TIÊU/.test(await p.textContent(".objective")) && !/OBJECTIVE/.test(await p.textContent(".objective")));
   await p.evaluate(() => { const g = window.__ch2; g.data.flags.packed = true; g.enter("flat", "start", false); g.use("phone"); });

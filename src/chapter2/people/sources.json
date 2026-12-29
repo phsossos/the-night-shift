@@ -1,0 +1,21 @@
+{
+  "source": "https://github.com/microsoft/Microsoft-Rocketbox",
+  "license": "MIT (Copyright (c) 2020 Microsoft Corporation) - full text in LICENSE-Rocketbox.md",
+  "pipeline": "tools/rocketbox/build.mjs",
+  "modifications": "FBX to GLB, textures resized and re-encoded to WebP, specular maps dropped, meshopt compression; animations trimmed to 9 s, resampled to 12 fps, face and finger-tip nub tracks and root motion removed",
+  "avatars": {
+    "hale": "Professions/Business_Male_01",
+    "assistant": "Professions/Business_Female_02",
+    "guard": "Professions/Security_Male_01",
+    "officer_m": "Professions/Police_Male_04",
+    "officer_f": "Professions/Security_Female_01",
+    "medic": "Professions/Medical_Male_01",
+    "elder": "Adults/Male_Adult_03",
+    "res_f": "Adults/Female_Adult_08",
+    "res_f2": "Adults/Female_Adult_13",
+    "res_m": "Adults/Male_Adult_09",
+    "res_m2": "Adults/Male_Adult_12",
+    "killer": "Adults/Male_Adult_18 (darkened; coat, mask and pipe are generated in src/chapter2/npc.ts)"
+  },
+  "animations": "Assets/Animations/all_animations_max_motextr_{static,xy,xyz}; clip list in tools/rocketbox/build.mjs"
+}

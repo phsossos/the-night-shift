@@ -1,23 +1,29 @@
 import * as THREE from "three";
 import { Timeline } from "../game/Timeline";
+import { canvasTex } from "../world/Materials";
 import { el } from "../ui/UI";
-import { Human, makeCreature, makeKiller } from "./actors";
+import { Human } from "./actors";
+import { close, direct, dolly, ots, two, type Shot } from "./director";
+import { makeKiller, Person, type Looker, type Role } from "./npc";
 import { Store } from "./save";
+import { disturb } from "./water";
+import { makeVehicle } from "./vehicles";
 import type { Chapter2 } from "./Chapter2";
 import type { EndingId } from "./story";
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const ease = (k: number) => THREE.MathUtils.smoothstep(k, 0, 1);
-const span = (t: number, a: number, b: number) => ease((t - a) / (b - a));
-type Tint = ConstructorParameters<typeof Human>[1];
+const PI = Math.PI;
+const span = (t: number, a: number, b: number) => THREE.MathUtils.smoothstep((t - a) / (b - a), 0, 1);
 
-function shot(g: Chapter2, from: THREE.Vector3, to: THREE.Vector3, fov = 50) {
-  g.camera.position.copy(from);
-  g.camera.lookAt(to);
-  if (g.camera.fov !== fov) { g.camera.fov = fov; g.camera.updateProjectionMatrix(); }
+function cast(g: Chapter2, role: Role, x: number, z: number, yaw: number, idle?: string) {
+  const p = new Person(role, idle).place(x, z, yaw);
+  g.scene.add(p.root);
+  g.cineActors.push(p);
+  return p;
 }
-function human(g: Chapter2, x: number, z: number, yaw: number, tint: Tint = {}, hidden: string[] = []) {
-  const h = new Human(g.character, tint, hidden).place(x, z, yaw);
+/** the protagonist */
+function heroine(g: Chapter2, x: number, z: number, yaw: number) {
+  const h = new Human(g.character).place(x, z, yaw);
   g.scene.add(h.root);
   g.cineActors.push(h);
   return h;
@@ -47,26 +53,43 @@ function covered(g: Chapter2, x: number, y: number, z: number) {
   group.position.set(x, y, z);
   return group;
 }
-function officer(g: Chapter2, x: number, z: number) {
-  const h = human(g, x, z, 0, OFFICER);
-  const cap = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x0b1330, roughness: 0.6 });
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.115, 0.09, 16), mat);
-  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.09), mat);
-  brim.position.set(0, -0.04, 0.14);
-  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.01), new THREE.MeshStandardMaterial({ color: 0xd8b860, metalness: 0.9, roughness: 0.3 }));
-  badge.position.set(0, 0, 0.128);
-  cap.add(crown, brim, badge);
-  cap.position.set(0, 1.71, 0);
-  h.root.add(cap);
-  return h;
-}
-/** walk an actor in a straight line during [a, b] */
-function walk(h: Human, t: number, a: number, b: number, from: [number, number], to: [number, number]) {
+
+type Walker = Person | Human;
+/** walk an actor in a straight line during [a, b]; gait speed follows the distance, so feet do not skate */
+function walk(h: Walker, t: number, a: number, b: number, from: [number, number], to: [number, number]) {
   const k = THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
   const dx = to[0] - from[0], dz = to[1] - from[1];
   h.speed = t > a && t < b ? Math.hypot(dx, dz) / (b - a) : 0;
-  if (t >= a) h.place(from[0] + dx * k, from[1] + dz * k, Math.atan2(-dx, -dz));
+  if (t >= a && t < b + 0.2) h.place(from[0] + dx * k, from[1] + dz * k, Math.atan2(-dx, -dz));
+}
+const lookAt = (who: Walker, at: Looker | THREE.Vector3 | null) => {
+  who.gaze.target = at === null ? null : at instanceof THREE.Vector3 ? at : () => at.head();
+};
+
+interface Line {
+  at: number;
+  key: string;
+  sec: number;
+  by?: Walker;
+  to?: Looker;
+  gesture?: string;
+  feel?: Person["emotion"];
+  /** everyone else turns to the speaker */
+  others?: Walker[];
+}
+/** subtitle, mouth, gesture and eyelines are scheduled together so they cannot drift apart */
+function lines(g: Chapter2, t: Timeline, list: Line[]) {
+  for (const l of list)
+    t.at(l.at, () => {
+      g.say(l.key, l.sec);
+      if (l.by instanceof Person) l.by.talk(l.sec - 0.4, l.gesture, l.feel);
+      else l.by?.talk(l.sec - 0.4);
+      if (l.by && l.to) lookAt(l.by, l.to);
+      for (const o of l.others ?? []) {
+        if (l.by) lookAt(o, l.by);
+        if (o instanceof Human) o.nod(0.9);
+      }
+    });
 }
 function say(g: Chapter2, t: Timeline, at: number, key: string, sec = 4) {
   t.at(at, () => g.say(key, sec));
@@ -76,37 +99,113 @@ function run(g: Chapter2, t: Timeline) {
   g.cine = t;
   g.camOn = g.blocking = false;
   g.ui.close();
+  t.frame(0, 0);
+}
+const rig = (g: Chapter2, shots: [number, Shot][], end: number) => direct(g.camera, () => g.level.colliders, shots, end);
+/** hand the camera back to first person without a jump */
+function release(g: Chapter2) {
+  g.cine = null;
+  g.mode = "PLAY";
+  g.camera.fov = g.settings.fov;
+  g.camera.updateProjectionMatrix();
+  g.ui.fade(0);
 }
 
-// ------------------------------------------------------------------ scene 1
-export function executive(g: Chapter2) {
-  return human(g, 0, -2.6, Math.PI, { jacket: 0x7a1f2b, pants: 0x1a1416, shirt: 0xe8e0d0, hair: 0x1c1410, gloves: 0xc99b80 });
+// ------------------------------------------------------------------ scene 1: the office
+const SEAT: [number, number] = [0, -2.62];
+
+function contract(g: Chapter2, x: number, z: number) {
+  const tex = canvasTex(256, 340, (c) => {
+    c.fillStyle = "#ece7da";
+    c.fillRect(0, 0, 256, 340);
+    c.fillStyle = "#1a1a1a";
+    c.font = "bold 20px serif";
+    c.fillText("HALCYON MEDIA", 34, 38);
+    c.font = "14px serif";
+    c.fillText("EXCLUSIVE RIGHTS AGREEMENT", 18, 66);
+    for (let i = 0; i < 9; i++) c.fillRect(24, 90 + i * 17, 150 + ((i * 53) % 60), 3);
+    c.font = "bold 30px serif";
+    c.fillText("$1,000,000", 46, 280);
+    c.fillRect(40, 318, 170, 2);
+  });
+  const paper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.006, 0.32), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }));
+  paper.position.set(x, 0.803, z);
+  paper.receiveShadow = true;
+  return prop(g, paper);
 }
+
+export function executive(g: Chapter2) {
+  const hale = cast(g, "hale", SEAT[0], SEAT[1], PI, "m_sit_table_breathe_01");
+  const aide = cast(g, "assistant", 2.15, -1.9, 0);
+  aide.face(0, -1);
+  const guard = cast(g, "guard", -1.5, 4.35, 0, "m_idle_neutral_02");
+  guard.idle = "m_idle_neutral_01";
+  // during play they keep an eye on her
+  for (const p of [hale, aide, guard]) p.gaze.target = () => g.camera.position;
+  return { hale, aide, guard };
+}
+
 export function office(g: Chapter2) {
   g.mode = "CINE";
   g.enter("office", "start", false);
   g.clearCine();
-  const hale = executive(g);
-  human(g, 0.5, 0.7, -0.1); // the protagonist, same model as in the endings
+  const { hale, aide, guard } = executive(g);
+  const she = heroine(g, 0.25, 3.6, 0);
+  const paper = contract(g, -0.28, -1.95);
   const t = new Timeline(36, () => {
     g.cine = null;
     g.ui.fade(0);
     g.clearCine();
-    // the executive stays at her desk while the player walks out
+    // the executive stays at his desk while the player walks out
     executive(g);
+    contract(g, 0.22, -1.2);
     payment(g);
   });
   g.ui.fade(1);
   t.at(0.4, () => { g.ui.fade(0); g.say("exName", 3.5); });
-  const lines: [number, string, number][] = [[4, "d1", 4.6], [8.8, "d2", 3], [12, "d3", 5], [17.4, "d4", 2.6], [21.4, "d5", 2.6], [24.6, "d6", 3.2], [28, "d7", 5], [33.4, "d8", 2.4]];
-  for (const [at, key, sec] of lines) say(g, t, at, key, sec);
+  lookAt(hale, V(0, 0.8, -1.8));
+  t.at(2.2, () => { lookAt(hale, she); hale.emotion = "neutral"; });
+  lookAt(guard, she);
+  lookAt(aide, she);
+  lines(g, t, [
+    { at: 4, key: "d1", sec: 4.6, by: hale, to: she, gesture: "m_gestic_talk_self_assured_01", feel: "smile", others: [she, aide] },
+    { at: 8.8, key: "d2", sec: 3, by: she, to: hale, others: [hale, aide] },
+    { at: 12, key: "d3", sec: 5, by: hale, to: she, gesture: "m_gestic_talk_neutral_01", feel: "neutral", others: [she] },
+    { at: 17.4, key: "d4", sec: 2.6, by: she, to: hale, others: [hale, aide] },
+    { at: 21.4, key: "d5", sec: 2.6, by: hale, to: she, gesture: "m_gestic_thoughtful_01", feel: "angry", others: [she] },
+    { at: 24.6, key: "d6", sec: 3.2, by: she, to: hale, others: [hale] },
+    { at: 28, key: "d7", sec: 5, by: hale, to: she, gesture: "m_gestic_presentation_right_01", feel: "smile", others: [she, aide] },
+    { at: 33.4, key: "d8", sec: 2.4, by: hale, to: she, gesture: "m_gestic_talk_relaxed_01" },
+  ]);
+  t.at(14, () => g.sound.paper()).at(28.6, () => g.sound.paper());
+  t.at(15.2, () => { g.sound.paper(); hale.gesture("m_documents_out", 2.2); });
+  t.at(10.2, () => hale.gesture("m_gestic_listen_accept_01", 1.8));
+  t.at(18, () => { hale.emotion = "smile"; });
+  // she looks down at the money, then back up at him
+  t.at(18.4, () => lookAt(she, paper.position)).at(20.4, () => lookAt(she, hale));
+  t.at(30.4, () => lookAt(she, paper.position)).at(32.6, () => lookAt(she, hale));
+  t.at(34, () => { lookAt(aide, hale); aide.gesture("m_gestic_listen_accept_02", 2); });
+
+  const desk = V(0, 0.8, -1.35);
+  const cuts = rig(g, [
+    [0, dolly(V(4.3, 2.3, 3.8), V(2.9, 1.9, 2.4), V(-0.2, 1.1, -1.6), 50)],
+    [4, ots(hale, she, 1, 34)],
+    [8.8, ots(she, hale, -1, 36)],
+    [12, close(hale, she, 0.35, 1.15, 30)],
+    [17.4, two(she, hale, 1, 2.7, 42)],
+    [21.4, close(hale, she, -0.3, 0.9, 28)],
+    [24.6, close(she, hale, 0.5, 0.95, 30)],
+    [28, dolly(V(1.15, 1.55, -0.25), V(0.75, 1.4, -0.45), desk, 38)],
+    [31, ots(hale, she, 1, 32)],
+    [33.4, dolly(V(-3.2, 1.7, -0.4), V(-3.6, 1.8, 0.6), V(0.2, 1.15, -1.5), 46)],
+  ], 36);
   t.frame = (time) => {
-    hale.action = time > 32 ? "interact" : "";
-    if (time < 8) shot(g, V(4.2 - span(time, 0, 8) * 1.6, 2.2, 3.6), V(-0.5, 1.2, -2.4), 58);
-    else if (time < 17) shot(g, V(1.3, 1.75, 1.9), V(-0.1, 1.45, -2.6), 34);
-    else if (time < 21) shot(g, V(-1.2, 1.7, -3.6), V(0.5, 1.5, 0.7), 36);
-    else if (time < 28) shot(g, V(-0.7 + span(time, 21, 28) * 0.3, 1.62, -0.9), V(0, 1.55, -2.6), 36);
-    else shot(g, V(-3.4, 1.7, -0.5 - span(time, 28, 36)), V(1.5, 1.2, -4), 52);
+    walk(she, time, 0.3, 3.6, [0.25, 3.6], [0.25, -0.35]);
+    // the contract slides across the desk as the sum is named
+    const k = span(time, 28.5, 30.3);
+    paper.position.set(-0.28 + k * 0.5, 0.803, -1.95 + k * 0.75);
+    paper.rotation.y = k * 0.25;
+    cuts(time);
   };
   run(g, t);
 }
@@ -117,7 +216,7 @@ export function payment(g: Chapter2) {
   g.camera.position.set(0, 1.66, 0.4);
   g.player.pos.set(0, 0, 0.4);
   g.player.yaw = 0;
-  g.camera.rotation.set(-0.1, 0, 0, "YXZ");
+  g.camera.rotation.set(-0.15, 0, 0, "YXZ");
   g.sound.ding();
   g.modal(g.t("payTitle"), g.t("payBody"), [[g.t("acceptPay"), () => {
     g.flag("paid");
@@ -127,15 +226,199 @@ export function payment(g: Chapter2) {
   }]], "c2-bank");
 }
 
+// ------------------------------------------------------------------ home
+export function homecoming(g: Chapter2) {
+  g.clearCine();
+  const she = heroine(g, -0.5, 3.4, 0);
+  const end = 10;
+  const t = new Timeline(end, () => { g.clearCine(); release(g); });
+  t.at(0.2, () => g.sound.audio.doorCreak(V(-0.5, 1, 4), true));
+  lines(g, t, [{ at: 1.4, key: "flatIntro", sec: 6, by: she }]);
+  t.at(4.2, () => lookAt(she, V(-4.6, 1.4, -1)));
+  t.at(5.8, () => lookAt(she, V(2.2, 0.4, -0.9)));
+  t.at(7.4, () => lookAt(she, V(-3.1, 0.5, 1.3)));
+  const cuts = rig(g, [
+    [0, dolly(V(-4.4, 2.1, -2.4), V(-3.9, 1.8, -1.2), V(-0.7, 1.2, 2.6), 56)],
+    [3.6, close(she, V(-4, 1.5, -0.5), 0.3, 1.25, 36)],
+    [6.4, dolly(V(0.7, 1.9, 3.2), V(0.1, 1.75, 2.6), V(-3, 0.6, 0.6), 52)],
+  ], end);
+  t.frame = (time) => {
+    walk(she, time, 0.3, 3.4, [-0.5, 3.4], [-1.55, 0.8]);
+    if (time > 3.6 && time < 6) she.face(-4, -0.4);
+    if (time >= 6) she.face(-3.1, 1.3);
+    cuts(time);
+  };
+  run(g, t);
+}
+
+/** the management announcement: the building stops being ordinary */
+export function notice(g: Chapter2) {
+  g.clearCine();
+  const from = g.player.pos.clone();
+  const she = heroine(g, -2.2, 0.9, PI);
+  const end = 13.6;
+  const t = new Timeline(end, () => {
+    g.clearCine();
+    g.player.pos.copy(from);
+    release(g);
+  });
+  const speaker = V(-0.5, 2.8, 3.7);
+  t.at(0.1, () => { g.sound.pa(); lookAt(she, speaker); });
+  lines(g, t, [
+    { at: 0.6, key: "afterNotice", sec: 6.4, by: she },
+    { at: 7.4, key: "afterNotice2", sec: 6, by: she },
+  ]);
+  t.at(3.4, () => { g.sound.audio.bang(V(-0.5, 1, 5), 0.6); lookAt(she, V(-0.5, 1.4, 4)); });
+  t.at(8.6, () => lookAt(she, V(-3.15, 0.8, 3.3))).at(11, () => lookAt(she, V(0.75, 1, -0.9)));
+  const cuts = rig(g, [
+    [0, dolly(V(-4.5, 2.5, -1.6), V(-4, 2.2, -0.8), V(-1.2, 1.5, 2.6), 52)],
+    [3.4, close(she, V(-0.5, 1.6, 4), 0.55, 0.9, 32)],
+    [5.6, dolly(V(1.8, 1.7, 1.6), V(1.1, 1.65, 2.3), V(-0.6, 1.35, 3.5), 46)],
+    [8.6, dolly(V(-0.9, 1.75, 1.2), V(-1.8, 1.6, 1.8), V(-3.6, 0.9, 3.4), 44)],
+    [11, close(she, V(0.75, 1.4, -0.9), -0.4, 1.0, 34)],
+  ], end);
+  t.frame = (time) => {
+    walk(she, time, 3.8, 5.8, [-2.2, 0.9], [-0.55, 3.25]);
+    if (time >= 5.9 && time < 8.6) she.face(-0.5, 4);
+    if (time >= 8.6) she.face(-3.2, 3.2);
+    cuts(time);
+  };
+  run(g, t);
+}
+
+// ------------------------------------------------------------------ the neighbours in the lobby (optional)
+export function residents(g: Chapter2) {
+  const man = cast(g, "elder", -4.4, -3.3, PI, "m_idle_nervous_01");
+  const woman = cast(g, "res_f", -5.35, -2.95, PI, "f_idle_nervous_01");
+  man.face(-4, 0);
+  woman.face(-4.4, -3.3);
+  man.emotion = woman.emotion = "fear";
+  lookAt(man, V(0, 1.6, 10));
+  lookAt(woman, man);
+  return { man, woman };
+}
+
+export function residentTalk(g: Chapter2) {
+  const man = g.cineActors.find((a) => a instanceof Person && a.role === "elder") as Person | undefined;
+  const woman = g.cineActors.find((a) => a instanceof Person && a.role === "res_f") as Person | undefined;
+  if (!man || !woman) return;
+  const from = g.player.pos.clone(), yaw = g.player.yaw;
+  const dir = from.clone().sub(man.root.position).setY(0).normalize();
+  const spot = man.root.position.clone().addScaledVector(dir, 1.35);
+  const she = heroine(g, spot.x, spot.z, 0);
+  she.face(man.root.position.x, man.root.position.z);
+  man.face(spot.x, spot.z);
+  const noise = V(8, 1.2, -9.8);
+  const end = 26;
+  const t = new Timeline(end, () => {
+    she.root.removeFromParent();
+    g.cineActors.splice(g.cineActors.indexOf(she), 1);
+    lookAt(man, V(0, 1.6, 10));
+    lookAt(woman, man);
+    g.player.pos.copy(from);
+    g.player.yaw = yaw;
+    g.flag("met_resident");
+    release(g);
+  });
+  lines(g, t, [
+    { at: 0.4, key: "r1", sec: 4.6, by: man, to: she, gesture: "m_gestic_talk_nervous_01", feel: "fear", others: [she, woman] },
+    { at: 5.2, key: "r2", sec: 3, by: she, to: man, others: [man, woman] },
+    { at: 8.4, key: "r3", sec: 5, by: man, to: she, gesture: "m_gestic_talk_nervous_01", others: [she] },
+    { at: 17.2, key: "r4", sec: 3.2, by: woman, to: man, feel: "fear", others: [man, she] },
+    { at: 20.6, key: "r5", sec: 3.4, by: man, to: she, gesture: "m_gestic_talk_sad_01", feel: "sad", others: [she, woman] },
+    { at: 23.6, key: "r6", sec: 2.4, by: she, to: man, others: [man, woman] },
+  ]);
+  t.at(10.8, () => lookAt(man, V(0, 1.5, 10))).at(12.2, () => lookAt(man, she));
+  // a bang from the stairwell: everyone stops, turns, and waits
+  t.at(13.4, () => {
+    g.sound.audio.bang(noise, 1);
+    man.emotion = woman.emotion = "surprise";
+    man.gesture("m_gestic_listen_nervous_01", 3.6);
+    woman.gesture("f_idle_nervous_01", 3.6);
+    for (const p of [man, woman, she]) lookAt(p, noise);
+  });
+  t.at(16.6, () => { man.emotion = woman.emotion = "fear"; });
+  const cuts = rig(g, [
+    [0, two(she, man, -1, 2.5, 42)],
+    [2, ots(man, she, 1, 34)],
+    [5.2, ots(she, man, -1, 36)],
+    [8.4, close(man, she, 0.45, 0.95, 32)],
+    [13.4, close(woman, noise, 0.9, 1.1, 36)],
+    [14.6, dolly(V(-5.6, 2, -5.6), V(-4.6, 1.95, -5.8), noise, 40)],
+    [17.2, close(woman, man, -0.3, 0.9, 32)],
+    [20.6, ots(man, she, -1, 30)],
+    [23.6, two(she, man, 1, 2.6, 42)],
+  ], end);
+  t.frame = (time) => cuts(time);
+  run(g, t);
+}
+
+// ------------------------------------------------------------------ the roof
+function confrontActors(g: Chapter2) {
+  let she = g.cineActors.find((a) => a instanceof Human) as Human | undefined;
+  const him = g.killerBody;
+  if (!she) {
+    she = heroine(g, g.player.pos.x, g.player.pos.z, g.player.yaw);
+    she.face(g.killer.pos.x, g.killer.pos.z);
+  }
+  him.face(she.root.position.x, she.root.position.z);
+  lookAt(him, she);
+  lookAt(she, him);
+  return { she, him };
+}
+
+export function confront(g: Chapter2) {
+  const { she, him } = confrontActors(g);
+  const end = 9;
+  const t = new Timeline(end, () => { g.cine = null; g.choose(0); });
+  lines(g, t, [
+    { at: 0.2, key: "confront1", sec: 4 },
+    { at: 4.4, key: "confront2", sec: 4.6, by: him, to: she, gesture: "m_gestic_talk_angry_01", feel: "angry" },
+  ]);
+  const cuts = rig(g, [
+    [0, two(she, him, 1, 4.2, 48)],
+    [2.6, close(she, him, 0.4, 1.0, 34)],
+    [4.4, ots(him, she, 1, 36)],
+    [7, close(him, she, 0.25, 1.1, 28)],
+  ], end);
+  t.frame = (time) => cuts(time);
+  run(g, t);
+}
+
+/** he hears his daughter's voice on the tape */
+export function confrontTape(g: Chapter2) {
+  const { she, him } = confrontActors(g);
+  const end = 17;
+  const t = new Timeline(end, () => { g.cine = null; g.choose(1); });
+  lines(g, t, [
+    { at: 0.3, key: "tapeText", sec: 5 },
+    { at: 5.5, key: "confront3", sec: 3, by: him, to: she, gesture: "m_gestic_talk_sad_01", feel: "sad" },
+    { at: 8.6, key: "confront4", sec: 5, by: she, to: him, others: [him] },
+    { at: 13.8, key: "confront5", sec: 3.2, by: him, to: she, gesture: "m_gestic_talk_neutral_02", feel: "angry", others: [she] },
+  ]);
+  t.at(0.6, () => { him.gesture("m_idle_nervous_01", 4.8); lookAt(him, V(him.root.position.x, 0.2, him.root.position.z + 0.4)); });
+  const cuts = rig(g, [
+    [0, close(him, she, 0.6, 1.5, 34)],
+    [3, two(she, him, -1, 3.4, 42)],
+    [5.5, close(him, she, -0.2, 0.9, 28)],
+    [8.6, ots(she, him, 1, 34)],
+    [11.6, close(she, him, -0.45, 0.95, 32)],
+    [13.8, ots(him, she, -1, 34)],
+  ], end);
+  t.frame = (time) => cuts(time);
+  run(g, t);
+}
+
 // ------------------------------------------------------------------ the fall
 export function collapse(g: Chapter2) {
   g.flag("fell_together");
   g.save("collapse", false);
   const p = g.player.pos.clone();
-  const she = human(g, p.x - 0.4, -93, 0);
+  const she = heroine(g, p.x - 0.4, -93, 0);
   const him = g.killerBody;
   him.root.visible = true;
   him.speed = 0;
+  him.gaze.target = null;
   const planks = Array.from({ length: 14 }, (_, i) => box(g, 0x5a3a26, 1.2, 0.07, 0.4, ((i % 4) - 1.5) * 1.1, 0, -89 - (i % 7)));
   const t = new Timeline(17, () => {
     g.cine = null;
@@ -143,27 +426,31 @@ export function collapse(g: Chapter2) {
     him.root.rotation.z = 0;
     wake(g);
   });
-  t.at(0.1, () => { g.say("collapse", 3); g.sound.audio.collapse(); g.player.shake = 1; });
-  t.at(2.6, () => g.sound.audio.splash(V(0, 0, -93)));
+  t.at(0.1, () => { g.say("collapse", 3); g.sound.audio.collapse(); g.player.shake = 1; lookAt(she, him); lookAt(him, she); him.emotion = "surprise"; });
+  t.at(2.6, () => { g.sound.audio.splash(V(0, 0, -93)); for (let i = 0; i < 5; i++) disturb(Math.sin(i * 2) * 0.8, -92 + Math.cos(i * 2), 1); });
   t.at(5, () => { g.say("t1", 6); g.sound.score("true"); });
   t.at(9, () => g.sound.audio.splash(V(0, 0, -60)));
-  t.frame = (time) => {
+  let ripple = 0;
+  t.frame = (time, dt) => {
     if (time < 4) {
       // both drop with the walkway
       const k = span(time, 0.8, 3.4), y = -k * k * 7;
       planks.forEach((pl, i) => { pl.position.y = y * (1 + (i % 3) * 0.2); pl.rotation.set(k * (i % 5) * 0.4, i, k * (i % 3)); });
       she.place(-0.6, -92, 0.5, y * 0.5);
-      him.place(0.7, -93, Math.PI, y * 0.55);
+      him.place(0.7, -93, PI, y * 0.55);
       she.root.rotation.z = k * 0.9;
       him.root.rotation.z = -k * 0.8;
-      shot(g, V(1.4, 2.5, -89), V(0, 0.9 + y * 0.35, -92.6), 62);
+      const view = time < 1.7 ? two(she, him, 1, 2.7, 50) : dolly(V(1.4, 2.5, -89), V(1.4, 2.5, -89), V(0, 0.9 + y * 0.35, -92.6), 62);
+      direct(g.camera, () => [], [[0, view]], 4)(time);
     } else if (time < 14.5) {
       // swept along the channel
       g.ui.fade(0.12);
       const z = -10 - (time - 4) * 7.2;
-      she.place(-0.7 + Math.sin(time * 1.7) * 0.3, z - 1.6, Math.PI + Math.sin(time) * 0.7, -0.85 + Math.sin(time * 3) * 0.12);
-      him.place(0.8 + Math.cos(time * 1.3) * 0.3, z - 3, Math.PI - Math.cos(time) * 0.7, -0.95 + Math.cos(time * 2.6) * 0.12);
-      shot(g, V(Math.sin(time) * 0.4, 1.35 + Math.sin(time * 4) * 0.12, z + 1.2), V(0, 0.2, z - 3), 66);
+      she.place(-0.7 + Math.sin(time * 1.7) * 0.3, z - 1.6, PI + Math.sin(time) * 0.7, -0.85 + Math.sin(time * 3) * 0.12);
+      him.place(0.8 + Math.cos(time * 1.3) * 0.3, z - 3, PI - Math.cos(time) * 0.7, -0.95 + Math.cos(time * 2.6) * 0.12);
+      if ((ripple -= dt) <= 0) { ripple = 0.14; disturb(she.root.position.x, she.root.position.z); disturb(him.root.position.x, him.root.position.z); }
+      g.camera.position.set(Math.sin(time) * 0.4, 1.35 + Math.sin(time * 4) * 0.12, z + 1.2);
+      g.camera.lookAt(0, 0.2, z - 3);
       g.camera.rotateZ(Math.sin(time * 2.1) * 0.22);
     } else {
       g.ui.fade(span(time, 14.5, 16));
@@ -173,7 +460,7 @@ export function collapse(g: Chapter2) {
   run(g, t);
 }
 
-/** she comes round below the hospital; the player is in control again, in a place that is not empty */
+/** she comes round below the hospital; the three things living there introduce themselves */
 function wake(g: Chapter2) {
   g.mode = "CINE";
   g.enter("depths", "start", false);
@@ -181,121 +468,134 @@ function wake(g: Chapter2) {
   const him = g.killerBody;
   him.root.visible = true;
   him.place(2.4, 7.6, 2.4);
-  const watcher = makeCreature("watcher"), swimmer = makeCreature("swimmer"), hanger = makeCreature("hanger");
-  watcher.root.position.set(1.5, 0, -15.2);
-  swimmer.root.position.set(-18, 0.02, 1);
-  swimmer.root.rotation.y = Math.PI / 2;
-  hanger.root.position.set(-7, 6.4, -12);
-  for (const c of [watcher, swimmer, hanger]) prop(g, c.root);
-  let age = 0;
-  const lv = g.level;
-  const anim = (time: number, dt: number) => {
-    if (!swimmer.root.parent) return void lv.anim.splice(lv.anim.indexOf(anim), 1);
-    age += dt;
-    watcher.update(time);
-    swimmer.update(time);
-    hanger.update(time);
-    swimmer.root.position.x = -18 + ((age * 2.3) % 40);
-    swimmer.root.position.z = 2 + Math.sin(age * 0.4) * 2;
-    hanger.root.position.x = -7 + Math.sin(age * 0.33) * 7;
-    him.root.rotation.y = Math.atan2(g.player.pos.x - him.root.position.x, g.player.pos.z - him.root.position.z);
-  };
-  lv.anim.push(anim);
-  const t = new Timeline(13, () => {
-    g.cine = null;
-    g.ui.fade(0);
-    g.mode = "PLAY";
-    g.camera.fov = g.settings.fov;
-    g.camera.updateProjectionMatrix();
+  him.gaze.target = () => g.camera.position;
+  him.emotion = "neutral";
+  const { stalker, crawler, watcher } = g.hunt;
+  watcher.root.position.set(1.5, 0, -10);
+  watcher.root.rotation.y = 0;
+  stalker.root.position.set(-7, 0, -6);
+  stalker.root.rotation.y = 0.6;
+  crawler.root.position.set(-13, 0, 1);
+  crawler.root.rotation.y = PI / 2;
+  const t = new Timeline(17, () => {
+    release(g);
+    g.hunt.reset(g.level.colliders);
     g.toast("depthsGoal");
   });
-  t.at(0.6, () => g.say("wake", 5));
+  t.at(0.6, () => { g.say("wake", 5); him.talk(3); });
   t.at(6.4, () => g.say("wake2", 5.5));
-  t.at(9, () => g.sound.audio.shriek(V(-10, 3, -14)));
-  t.frame = (time) => {
-    g.ui.fade(1 - span(time, 0.5, 3));
-    const up = span(time, 3, 8);
-    shot(g, V(0, 0.35 + up * 1.31, 10), V(up * 2.6 * (1 - span(time, 8.5, 12)), 3.5 - up * 2.2, 0), 68);
+  t.at(9.4, () => g.sound.audio.clicks(V(-6, 0.5, 2)));
+  t.at(12.4, () => g.sound.audio.shriek(V(-7, 2.4, -6)));
+  const cuts = rig(g, [
+    [0, dolly(V(0, 0.4, 10), V(0, 1.55, 10), V(0, 3.4, 0), 66, V(2.4, 1.5, 7.6))],
+    [6.4, dolly(V(0.5, 1.7, -1), V(1, 2.1, -4.6), V(1.5, 2.6, -10), 44)],
+    [9.4, dolly(V(-2.5, 0.75, 4.4), V(-3.4, 0.6, 3.6), () => crawler.root.position.clone().setY(0.5), 48)],
+    [12.4, dolly(V(-4.2, 1.5, -1.4), V(-5.7, 2.1, -3.8), V(-7, 1.9, -6), 46, V(-7, 2.45, -5.7))],
+    [15.2, dolly(V(1, 1.66, 10), V(0, 1.66, 10), V(0, 1.4, 2), 68)],
+  ], 17);
+  t.frame = (time, dt) => {
+    g.ui.fade(1 - span(time, 0.5, 2.6));
+    watcher.pose = time > 7.6 ? "observe" : "still";
+    watcher.look = time > 7.6 ? g.camera.position : null;
+    crawler.pose = time > 11.4 ? "observe" : "walk";
+    crawler.speed = time < 11.4 ? 1.3 : 0;
+    if (time > 9.4 && time < 11.4) crawler.root.position.x = -9 + (time - 9.4) * 1.3;
+    stalker.pose = time > 13.6 ? "observe" : "still";
+    stalker.look = time > 13.6 ? g.camera.position : null;
+    for (const c of g.hunt.all) c.update(dt, time);
+    cuts(time);
   };
   run(g, t);
 }
 
 export function trueEnding(g: Chapter2) {
   Store.unlock("true");
-  const watcher = makeCreature("watcher");
-  watcher.root.position.set(-3, 0, -6);
-  prop(g, watcher.root);
-  const she = human(g, 0.2, 2, 0);
+  const { stalker, crawler, watcher } = g.hunt;
+  watcher.root.position.set(-6, 0, -12.2);
+  watcher.root.scale.setScalar(1);
+  watcher.root.rotation.y = -1.9;
+  stalker.root.position.set(-4.5, 0, -6.5);
+  stalker.root.rotation.y = 0.75;
+  crawler.root.position.set(-9, 0, 0.6);
+  crawler.root.rotation.y = PI / 2;
+  const she = heroine(g, 0.2, 2, 0);
   she.crouch = true;
-  g.killerBody.root.visible = true;
-  g.killerBody.place(1.8, 2.4, 0.2);
+  const him = g.killerBody;
+  him.root.visible = true;
+  him.place(1.55, 2.3, 0.5);
+  lookAt(she, V(-6, 2.6, -12));
+  lookAt(him, V(-6, 2.6, -12));
   g.hands.flashlight.on = false;
   const t = new Timeline(30, () => {
     g.clearCine();
-    g.killerBody.root.visible = false;
+    him.root.visible = false;
     g.finish("true");
   });
   g.sound.score("true");
   say(g, t, 0.5, "t2", 4.5);
   say(g, t, 6, "t3", 4.5);
-  say(g, t, 11.5, "t4", 4);
-  say(g, t, 16, "t5", 3.5);
+  lines(g, t, [
+    { at: 11.5, key: "t4", sec: 4, by: him, to: she, others: [she] },
+    { at: 16, key: "t5", sec: 3.5, by: she, to: him, others: [him] },
+  ]);
   say(g, t, 21, "t6", 5);
   t.at(6, () => g.sound.audio.splash(V(-6, 0, 0)));
-  t.at(21.5, () => { g.sound.audio.shriek(V(0, 3, -14)); g.sound.audio.voice(g.t("t6")); });
-  t.frame = (time) => {
-    watcher.update(time);
-    if (time < 6) shot(g, V(-1 + span(time, 0, 6) * 2, 2.6, -8.5), V(1.5, 2.6, -15), 40);
-    else if (time < 11.5) shot(g, V(5, 3.8 - span(time, 6, 11.5), 6), V(-3, 0, 0), 60);
-    else if (time < 21) shot(g, V(-1.2, 1.25, 4.6), V(1, 1.3, 2), 46);
-    else {
-      watcher.root.position.z = -6 + span(time, 21, 29) * 5;
-      shot(g, V(0.8, 1.2, 4 + span(time, 21, 29) * 1.5), V(-2.6, 2.6, -5), 55);
-    }
-    g.ui.fade(span(time, 27, 30));
+  t.at(11.5, () => { him.emotion = "sad"; him.gesture("m_gestic_talk_sad_01", 4); });
+  t.at(16, () => { him.emotion = "fear"; });
+  t.at(21, () => { lookAt(she, V(-4.5, 2.4, -6)); lookAt(him, V(-4.5, 2.4, -6)); });
+  t.at(21.5, () => { g.sound.audio.shriek(V(-4.5, 2.4, -6)); g.sound.audio.voice(g.t("t6")); });
+  const under = () => crawler.root.position.clone().setY(0.4);
+  const cuts = rig(g, [
+    [0, dolly(V(-2.4, 2.4, -8.4), V(-3.6, 2.5, -9.8), V(-6, 2.6, -12.2), 40)],
+    [6, dolly(V(-2, 3.2, 6), V(-1.4, 2.4, 4.6), under, 52)],
+    [11.5, close(him, she, -0.5, 1.15, 32)],
+    [16, close(she, him, 0.55, 0.95, 32)],
+    [19, two(she, him, -1, 3, 44)],
+    [21, dolly(V(-1.3, 1.7, -2.4), V(-3, 2.2, -4.6), V(-4.5, 2.35, -6.4), 44)],
+    [25.5, dolly(V(2.6, 1.35, 4.6), V(3, 1.5, 5.4), V(-2, 1.7, -3), 55)],
+  ], 30);
+  let ripple = 0;
+  t.frame = (time, dt) => {
+    watcher.pose = time > 1.6 ? "observe" : "still";
+    // the head comes round while the body stays where it is
+    watcher.look = time > 1.6 ? V(-2, 2.6, -8) : null;
+    const slide = span(time, 6, 11.5);
+    crawler.pose = time < 11.5 ? "walk" : "observe";
+    crawler.speed = time > 6 && time < 11.5 ? 2 : 0;
+    crawler.root.position.set(-9 + slide * 13, -0.52 + span(time, 9.8, 11) * 0.12, 0.6);
+    if (time > 6 && time < 11.5 && (ripple -= dt) <= 0) { ripple = 0.12; disturb(crawler.root.position.x + 0.6, 0.6); disturb(crawler.root.position.x - 0.8, 0.6, 0.7); }
+    stalker.pose = time < 21 ? "still" : time < 26 ? "observe" : "walk";
+    stalker.look = time > 21 ? she.head() : null;
+    stalker.speed = time > 26 ? 0.7 : 0;
+    if (time > 26) stalker.root.position.set(-4.5 + (time - 26) * 0.42, 0, -6.5 + (time - 26) * 0.55);
+    for (const c of g.hunt.all) c.update(dt, time);
+    g.ui.fade(span(time, 27.5, 30));
+    cuts(time);
   };
   run(g, t);
 }
 
 // ------------------------------------------------------------------ courtyard endings
-function policeCar(g: Chapter2, x: number, z: number, body = 0xdfe3e8, stripe = 0x14213d) {
-  const car = prop(g, new THREE.Group());
-  const part = (color: number, w: number, h: number, d: number, px: number, py: number, pz: number, emissive = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.5, emissive, emissiveIntensity: 3 }));
-    m.position.set(px, py, pz);
-    car.add(m);
-    return m;
-  };
-  part(body, 4.4, 0.62, 1.9, 0, 0.68, 0);
-  part(0x101820, 2.3, 0.52, 1.72, -0.2, 1.24, 0);
-  part(body, 1.7, 0.08, 1.64, -0.25, 1.54, 0);
-  part(stripe, 4.42, 0.2, 1.92, 0, 0.7, 0);
-  for (const wx of [-1.45, 1.45]) for (const wz of [-0.9, 0.9]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 18), new THREE.MeshStandardMaterial({ color: 0x0b0b0b }));
-    wheel.rotation.x = Math.PI / 2;
-    wheel.position.set(wx, 0.34, wz);
-    car.add(wheel);
-  }
-  const red = part(0x200000, 0.36, 0.16, 0.5, -0.25, 1.66, -0.35, 0xff1010), blue = part(0x000020, 0.36, 0.16, 0.5, -0.25, 1.66, 0.35, 0x1040ff);
-  const glow = new THREE.PointLight(0xff2020, 30, 18, 1.4);
-  glow.position.set(0, 2.2, 0);
-  car.add(glow);
+function emergency(g: Chapter2, kind: "police" | "ambulance", x: number, z: number) {
+  const car = prop(g, makeVehicle(kind, kind === "police" ? 0xdfe3e8 : 0xeeeeea));
   car.position.set(x, 0, z);
+  const glow = new THREE.PointLight(0xff2020, 30, 18, 1.4);
+  glow.position.set(0, 2.4, 0);
+  car.add(glow);
   return {
     car,
+    /** drive from x0 to x1 along the street */
+    drive(x0: number, x1: number, k: number) {
+      car.position.x = THREE.MathUtils.lerp(x0, x1, k);
+      car.rotation.y = x1 > x0 ? PI / 2 : -PI / 2;
+    },
     flash(t: number) {
-      const r = Math.sin(t * 9 + x) > 0;
-      glow.color.set(r ? 0xff2020 : 0x2050ff);
-      (red.material as THREE.MeshStandardMaterial).emissiveIntensity = r ? 4 : 0.2;
-      (blue.material as THREE.MeshStandardMaterial).emissiveIntensity = r ? 0.2 : 4;
+      glow.color.set(Math.sin(t * 9 + x) > 0 ? 0xff2020 : 0x2050ff);
+      glow.intensity = 18 + Math.abs(Math.sin(t * 9 + x)) * 24;
     },
   };
 }
-const OFFICER: Tint = { jacket: 0x14213d, pants: 0x0c1224, shirt: 0x8fa8d0, boots: 0x0a0a0a };
-const RESIDENTS: Tint[] = [
-  { jacket: 0xb8b0a0, pants: 0x34425a, hair: 0x2a1a10 }, { jacket: 0x6a3a3a, pants: 0x222222 }, { jacket: 0x3a6a5a, pants: 0x4a3a2a, hair: 0x777066 },
-  { jacket: 0xc9a24a, pants: 0x1c2430 }, { jacket: 0x8890b0, pants: 0x55504a, hair: 0x101010 },
-];
+const RESIDENTS: Role[] = ["res_f", "elder", "res_m", "res_f2", "res_m2"];
 
 function toCourt(g: Chapter2) {
   g.mode = "CINE";
@@ -314,34 +614,56 @@ function insert(g: Chapter2, title: string, body: string) {
 
 function normal(g: Chapter2) {
   toCourt(g);
-  const she = human(g, 0, 23, Math.PI);
-  const cars = [policeCar(g, -34, 37), policeCar(g, 34, 39), policeCar(g, -40, 40, 0xf0f0f0, 0xb01818)];
-  const officers = [0, 1, 2, 3].map((i) => officer(g, -3 + i * 2, 36));
-  const residents = RESIDENTS.map((tint, i) => human(g, -2 + i, -9, Math.PI, tint));
+  const she = heroine(g, 0, 23, PI);
+  const cars = [emergency(g, "police", -34, 37), emergency(g, "police", 34, 39.5), emergency(g, "ambulance", -40, 41)];
+  const officers = (["officer_m", "officer_f", "officer_m", "officer_f"] as Role[]).map((r, i) => cast(g, r, -3 + i * 2, 36, 0));
+  const medic = cast(g, "medic", 5.5, 36, 0);
+  const people = RESIDENTS.map((r, i) => cast(g, r, -2 + i, -9, PI));
+  const lead = officers[0];
   const t = new Timeline(40, () => done(g, "normal"));
   g.sound.score("normal");
   say(g, t, 1, "n1", 4);
-  say(g, t, 11.5, "n2", 4);
-  say(g, t, 16, "n3", 5);
+  lines(g, t, [
+    { at: 11.5, key: "n2", sec: 4, by: lead, to: she, gesture: "m_gestic_talk_neutral_01", others: [she] },
+    { at: 16, key: "n3", sec: 5, by: she, to: lead, others: [lead] },
+  ]);
   say(g, t, 23, "n4", 7);
-  t.at(8, () => g.sound.siren(0.05));
+  t.at(8, () => { g.sound.siren(0.05); });
+  t.at(2, () => lookAt(she, V(-8, 1.6, 37))).at(9, () => lookAt(she, lead));
+  t.at(16.5, () => lead.gesture("m_gestic_listen_accept_03", 4));
+  // the second officer calls it in while the first one listens to her
+  t.at(9.2, () => medic.gesture("m_idle_look_around_01", 1));
+  t.at(22.5, () => lead.gesture("m_cell_phone_listen_01", 6));
+  t.at(21, () => { lead.emotion = "surprise"; });
+  t.at(24, () => { for (const p of people) p.emotion = "fear"; });
   t.at(31.5, () => insert(g, "MERIDIAN — SITE TWO", g.t("n5")));
+  const cuts = rig(g, [
+    [0, dolly(V(3, 1.5, 24.5), V(1.8, 1.55, 25.5), V(-2, 1.4, 34), 58)],
+    [6, close(she, V(0, 1.6, 36), 0.6, 1.3, 36)],
+    [9, dolly(V(3.6, 1.7, 29), V(3, 1.7, 29.8), V(-0.3, 1.3, 31), 44)],
+    [11.5, ots(lead, she, 1, 34)],
+    [16, ots(she, lead, -1, 34)],
+    [19.5, two(she, lead, 1, 2.8, 40)],
+    [23, dolly(V(-9, 2.6, 22), V(-7, 3.4, 27), V(0, 1.3, 2), 50)],
+    [29, dolly(V(-9, 4.5, 30), V(-5, 5.5, 31), V(0, 3, -8), 55, V(0, 11, -8))],
+  ], 40);
   t.frame = (time) => {
-    cars.forEach((c, i) => {
-      c.flash(time);
-      c.car.position.x = THREE.MathUtils.lerp(i === 1 ? 34 : -34 - i * 4, [-8, 9, -15][i], span(time, 1, 9));
-    });
-    walk(she, time, 0, 6, [0, 23], [0, 30]);
-    if (time > 6 && time < 11) she.place(0, 30, Math.PI);
+    const arrive = span(time, 1, 9);
+    cars[0].drive(-34, -8, arrive);
+    cars[1].drive(34, 9, arrive);
+    cars[2].drive(-40, -15, arrive);
+    for (const c of cars) c.flash(time);
+    walk(she, time, 0, 5.5, [0, 23], [0, 29.8]);
+    if (time > 5.6 && time < 30) she.place(0, 29.8, PI);
     officers.forEach((o, i) => {
-      if (i === 0) walk(o, time, 8, 11, [-1, 36], [0, 31.2]);
-      else walk(o, time, 9 + i, 22 + i, [-4 + i * 3, 36], [-2 + i * 1.4, -7]);
+      if (i === 0) {
+        walk(o, time, 7.5, 11, [-1, 36], [0.05, 31.15]);
+        if (time > 11.1) o.face(0, 29.8);
+      } else walk(o, time, 9 + i, 22 + i, [-4 + i * 3, 36], [-2 + i * 1.4, -7]);
     });
-    she.action = time > 14 && time < 17 ? "interact" : "";
-    residents.forEach((r, i) => walk(r, time, 18 + i * 1.6, 34 + i * 1.6, [-1.6 + i * 0.8, -9], [-6 + i * 3, 24 + (i % 2) * 2]));
-    if (time < 10) shot(g, V(3 - span(time, 0, 10) * 1.2, 1.5, 34.6), V(-0.4, 1.4, 27), 55);
-    else if (time < 22) shot(g, V(3, 1.75, 30.2), V(-0.3, 1.45, 30.6), 40);
-    else shot(g, V(-13 + span(time, 22, 40) * 6, 4.5, 28), V(0, 3 + span(time, 30, 40) * 8, -8), 55);
+    walk(medic, time, 10, 27, [5.5, 36], [3.4, 6]);
+    people.forEach((r, i) => walk(r, time, 17 + i * 1.6, 34 + i * 1.6, [-1.6 + i * 0.8, -9], [-6 + i * 3, 22 + (i % 2) * 2]));
+    cuts(time);
   };
   run(g, t);
 }
@@ -350,10 +672,11 @@ function bad(g: Chapter2) {
   toCourt(g);
   const fog = g.scene.fog as THREE.FogExp2;
   for (const l of g.level.lamps) if (Math.abs(l.pos.x) < 8 && l.pos.z < 22) l.off = true;
-  const she = human(g, -3, 18, -0.4);
+  const she = heroine(g, -3, 18, -0.4);
   she.crouch = true;
-  const cars = [policeCar(g, -44, 37), policeCar(g, 46, 40, 0xf0f0f0, 0xb01818)];
-  const bearers = [officer(g, 2, 30), officer(g, 2, 32)];
+  const cars = [emergency(g, "police", -44, 37), emergency(g, "ambulance", 46, 40.5)];
+  const bearers = [cast(g, "medic", 2, 30, 0), cast(g, "officer_m", 2, 32, 0)];
+  const officer = cast(g, "officer_f", -0.5, 25, PI);
   const stretcher = box(g, 0x8a8f96, 0.7, 0.08, 2, 2, 0.85, 31);
   const sheet = covered(g, 2, 1.02, 31);
   // the covered rows that are already waiting
@@ -367,27 +690,41 @@ function bad(g: Chapter2) {
   t.at(9, () => g.sound.score("bad"));
   say(g, t, 11, "b2", 7);
   say(g, t, 21, "b3", 7);
-  say(g, t, 30.5, "b4", 4.5);
-  say(g, t, 37, "b5", 5);
+  lines(g, t, [
+    { at: 30.5, key: "b4", sec: 4.5, by: officer, to: she, feel: "sad", gesture: "m_gestic_talk_sad_01", others: [she] },
+    { at: 37, key: "b5", sec: 5, by: she, others: [officer] },
+  ]);
   t.at(21, () => g.sound.pa());
   t.at(12, () => g.sound.siren(0.012));
+  lookAt(she, V(-4, 0, 16));
+  t.at(6, () => lookAt(she, V(0, 1, 9))).at(14, () => lookAt(she, bearers[0])).at(37.5, () => lookAt(she, V(-3.4, 0.2, 18.8)));
   const night = new THREE.Color(0x1a2030), dawn = new THREE.Color(0x8a90a0);
+  const cuts = rig(g, [
+    [0, dolly(V(-1.2, 1.25, 21), V(-1.4, 1.8, 20.6), V(-3.1, 0.9, 17.8), 42)],
+    [10, dolly(V(-9, 7, 30), V(-7.5, 6, 29), V(3, 1, 6), 52)],
+    [24, dolly(V(10.5, 1.9, 24), V(10.5, 1.9, 21), V(6.6, 0.2, 17.5), 46)],
+    [30.5, ots(officer, she, 1, 36)],
+    [34, close(officer, she, 0.4, 1, 32)],
+    [36, close(she, officer, -0.6, 1.0, 32)],
+    [40, dolly(V(-5.5, 2.4, 15), V(-8, 6, 9), V(-3, 1, 18), 40)],
+  ], 44);
   t.frame = (time) => {
     const day = span(time, 8, 18);
     // a cold dawn: they came when the night was already over
     (g.scene.background as THREE.Color).copy(night).lerp(dawn, day);
     fog.color.copy(night).lerp(dawn, day);
     fog.density = 0.02;
-    cars.forEach((c, i) => { c.flash(time * 0.35); c.car.position.x = THREE.MathUtils.lerp(i ? 46 : -44, i ? 12 : -9, span(time, 8, 17)); });
+    cars[0].drive(-44, -9, span(time, 8, 17));
+    cars[1].drive(46, 12, span(time, 8, 17));
+    for (const c of cars) c.flash(time * 0.35);
     const z = time < 24 ? 31 - span(time, 14, 24) * 40 : -9 + span(time, 25, 36) * 38;
-    bearers.forEach((b, i) => { b.place(2, z + (i ? 1.3 : -1.3), time < 24 ? 0 : Math.PI); b.speed = (time > 14 && time < 24) || (time > 25 && time < 36) ? 1.2 : 0; });
+    bearers.forEach((b, i) => { b.place(2, z + (i ? 1.3 : -1.3), time < 24 ? 0 : PI); b.speed = (time > 14 && time < 24) || (time > 25 && time < 36) ? 1.1 : 0; });
     stretcher.position.z = sheet.position.z = z;
     sheet.visible = time > 24;
-    if (time < 10) shot(g, V(-1.2, 1.25 + span(time, 0, 10) * 0.6, 21), V(-3.2, 0.8, 17), 42);
-    else if (time < 24) shot(g, V(-9, 7, 30), V(3, 1, 6), 52);
-    else if (time < 36) shot(g, V(10.5, 1.9, 24 - span(time, 24, 36) * 3), V(6.6, 0.2, 17.5), 46);
-    else shot(g, V(-4.6, 1.5, 16.2), V(-3, 1.1, 18), 34);
+    walk(officer, time, 25, 30, [-0.5, 25], [-2.35, 18.9]);
+    if (time >= 30) officer.face(-3, 18);
     g.ui.fade(span(time, 41, 44) * 0.8);
+    cuts(time);
   };
   run(g, t);
 }
@@ -396,29 +733,43 @@ function simp(g: Chapter2) {
   g.mode = "CINE";
   g.clearCine();
   g.enter("roof", "start", false);
-  const she = human(g, -1.2, 2, -Math.PI / 2);
-  const him = makeKiller(g.character);
+  const she = heroine(g, -1.2, 2, -PI / 2);
+  const him = makeKiller();
   g.scene.add(him.root);
   g.cineActors.push(him);
   g.killerBody.root.visible = false;
-  him.place(1.6, 2, Math.PI / 2);
+  him.place(1.2, 2, PI / 2);
+  lookAt(she, him);
+  lookAt(him, she);
   const t = new Timeline(36, () => done(g, "simp"));
   g.sound.score("simp");
-  say(g, t, 1, "s1", 3.5);
-  say(g, t, 5.5, "s2", 5);
-  say(g, t, 12, "s3", 5);
-  say(g, t, 18.5, "s4", 5);
+  lines(g, t, [
+    { at: 1, key: "s1", sec: 3.5, by: him, to: she, gesture: "m_gestic_listen_deny_01", feel: "angry", others: [she] },
+    { at: 5.5, key: "s2", sec: 5, by: she, to: him, others: [him] },
+    { at: 12, key: "s3", sec: 5, by: him, to: she, gesture: "m_gestic_talk_neutral_02", feel: "neutral", others: [she] },
+    { at: 18.5, key: "s4", sec: 5, by: she, to: him, others: [him] },
+  ]);
+  t.at(8.5, () => { him.emotion = "sad"; lookAt(him, V(0, 0, 2.6)); }).at(10.6, () => lookAt(him, she));
+  t.at(21.5, () => him.gesture("m_gestic_listen_accept_04", 2.5));
   t.at(28, () => { g.sound.buzz(); insert(g, "UNKNOWN NUMBER · SITE TWO", g.t("s5")); });
+  const cuts = rig(g, [
+    [0, dolly(V(0, 1.7, 6.4), V(0, 1.65, 5), V(0, 1.3, 2), 44)],
+    [2, ots(him, she, 1, 34)],
+    [5.5, ots(she, him, -1, 34)],
+    [9, close(him, she, 0.45, 1, 30)],
+    [12, close(him, she, -0.3, 0.9, 28)],
+    [15.5, close(she, him, 0.4, 0.9, 30)],
+    [18.5, two(she, him, 1, 3, 40)],
+    [24, dolly(V(5, 2.5, 7.5), V(5, 5.5, 7.5), V(-4, 1.3, -1), 55, V(-8, 0, -5))],
+  ], 36);
   t.frame = (time) => {
-    if (time < 11) shot(g, V(0.2, 1.7, 6.6 - span(time, 0, 11) * 1.4), V(0.2, 1.3, 2), 44);
-    else if (time < 18) shot(g, V(-2.3, 1.75, 1.2), V(1.6, 1.65, 2), 34);
-    else if (time < 24) shot(g, V(2.7, 1.8, 2.9), V(-1.2, 1.55, 2), 36);
-    else {
+    if (time > 24) {
+      lookAt(she, null);
       walk(she, time, 24, 34, [-1.2, 2], [-10.2, -5.6]);
-      walk(him, time, 24.6, 35, [1.6, 2], [-8.4, -5.2]);
-      shot(g, V(5, 2.5 + span(time, 24, 36) * 3, 7.5), V(-6, 1.5 - span(time, 30, 36), -3), 55);
+      walk(him, time, 24.6, 35, [1.2, 2], [-8.4, -5.2]);
     }
     g.ui.fade(span(time, 34, 36) * 0.7);
+    cuts(time);
   };
   run(g, t);
 }

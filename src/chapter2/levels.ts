@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { mats } from "../world/Materials";
-import { Level, m, bed, counter, shelf, car, palm, hedge, clutterShoes, cloneModel, type M } from "./kit";
+import { blobMesh, noise3 } from "./sdf";
+import { dressCourt, dressLobby, dressParking } from "./dressing";
+import { mirrorPool, waterPlane } from "./water";
+import { Level, m, bed, counter, shelf, palm, hedge, clutterShoes, cloneModel, type M } from "./kit";
 import { facadeTower, skyline, traffic } from "./exterior";
 import type { Zone2 } from "./story";
 
@@ -30,7 +32,7 @@ function office() {
   b.box(m("marble"), 0, 0.37, -2.05, 2.4, 0.72, 0.08);
   for (const x of [-1.15, 1.15]) b.box(m("walnut"), x, 0.37, -1.6, 0.12, 0.72, 0.95);
   b.collide(0, -1.6, 2.6, 1.15, 0, 0.8);
-  for (const x of [-0.6, 0.15]) {
+  for (const x of [-0.98, 0.98]) {
     b.box("black", x, 1.08, -1.95, 0.66, 0.4, 0.03);
     b.box("screen", x, 1.08, -1.93, 0.62, 0.36, 0.005);
     b.box("metalDark", x, 0.86, -1.95, 0.07, 0.14, 0.05);
@@ -151,16 +153,12 @@ function court(high: boolean) {
   }
   b.collide(0, cz, poolW + 0.6, poolD + 0.6, 0, 0.6);
   if (high) {
-    const r = new Reflector(new THREE.PlaneGeometry(poolW, poolD), { textureWidth: 512, textureHeight: 512, color: 0x1b4a58 });
-    r.rotation.x = -PI / 2;
+    const r = mirrorPool(poolW, poolD);
     r.position.set(0, 0.26, cz);
     l.group.add(r);
-  } else {
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(poolW, poolD), new THREE.MeshStandardMaterial({ color: 0x0d3a48, roughness: 0.04, metalness: 0.8 }));
-    water.rotation.x = -PI / 2;
-    water.position.set(0, 0.26, cz);
-    l.group.add(water);
-  }
+  } else l.group.add(waterPlane(poolW, poolD, 0, 0.26, cz, { color: 0x0b3440, opacity: 1, rain: 0.6 }));
+  // under-water lights give the pool depth
+  for (const x of [-5.5, 5.5]) l.lamp(x, 0.9, cz, 0x3fb8d8, 6, 8);
   b.cyl(m("marble"), 0, 0.5, cz, 1, 0.6, 24);
   b.cyl(m("coolLamp"), 0, 0.82, cz, 0.7, 0.04, 24);
   l.lamp(0, 1.6, cz, 0x6fd0e8, 14, 12);
@@ -194,9 +192,7 @@ function court(high: boolean) {
   l.act("guard_note", 7.6, 1.2, 29, "guardNote", "read", 2.4);
   l.model("security_camera_01", 7.6, 2.3, 27.8, -PI / 2, 1);
   // vehicles
-  car(l, -16, 36, PI / 2, "carBlue");
-  car(l, 14, 36, PI / 2, "carWhite");
-  car(l, -22, 26, 0, "carRed");
+  dressCourt(l);
   l.model("covered_car", 22, 0, 26, 0, 1, true);
   // forgotten things
   for (const [x, z] of [[-4, 0], [3.5, 21], [-11, 26]]) l.model("cardboard_box_01", x, 0, z, x, 1);
@@ -206,6 +202,7 @@ function court(high: boolean) {
   b.box("metalDark", -7.5, 0.6, 24.96, 0.1, 1.2, 0.06);
   skyline(l, 0, 75, 160, 0x141e36, 70);
   traffic(l, 0.3, 41.5);
+  drizzle(l);
   l.spawn.fromLobby = [0, -8.6, PI];
   l.spawn.start = [0, -8.6, PI];
   l.patrol = [[-14, 2], [14, 2], [14, 26], [-14, 26]];
@@ -340,6 +337,8 @@ function lobby() {
   l.spawn.fromStairs = [8, -8.2, PI];
   l.spawn.start = [0, 8.3, 0];
   l.patrol = [[-10, 3], [10, -6], [-10, -8], [4, 6]];
+  dressLobby(l);
+  l.act("resident", -4.4, 1.3, -3.3, "resident", "talk", 2.6);
   return l.finish();
 }
 
@@ -611,11 +610,7 @@ function parking() {
     b.collide(x, z, 0.6, 0.6);
   }
   for (let x = -10.5; x <= 17.5; x += 3.5) for (const z of [-11.5, 11.5]) b.box("white", x, 0.005, z, 0.1, 0.01, 5);
-  car(l, -8.8, 11.5, 0, "carBlue");
-  car(l, -1.8, 11.5, 0, "carWhite");
-  car(l, 5.2, -11.5, PI, "carRed");
-  car(l, -5.3, -11.5, PI, "carBlue");
-  car(l, -16, 6, PI / 2, "carWhite");
+  dressParking(l);
   l.model("covered_car", 1.7, 0, -11.5, PI, 1, true);
   l.model("covered_car", 19, 0, 3, -PI / 2, 1, true);
   // the van
@@ -677,19 +672,81 @@ function parking() {
 }
 
 // ---------------------------------------------------------------- the drain (chase)
-function water(l: Level, w: number, d: number, z: number, y: number, color = 0x0a1c18) {
-  const geo = new THREE.PlaneGeometry(w, d, 24, Math.min(160, Math.ceil(d)));
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.06, metalness: 0.75, transparent: true, opacity: 0.86 }));
-  mesh.rotation.x = -PI / 2;
-  mesh.position.set(0, y, z);
+function water(l: Level, w: number, d: number, z: number, y: number, color = 0x0a1c18, mirror = 0.6) {
+  const mesh = waterPlane(w, d, 0, y, z, { color, opacity: 0.9, mirror });
   l.group.add(mesh);
-  const p = geo.attributes.position;
-  l.anim.push((t) => {
-    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 2.2 + t * 2) * 0.012 + Math.sin(p.getY(i) * 1.6 + t * 2.7) * 0.016);
-    p.needsUpdate = true;
-    geo.computeVertexNormals();
-  });
   return mesh;
+}
+
+/** things that drift, and low cold mist lying on the water */
+function sewerLife(l: Level, spanX: number, z0: number, z1: number, mist: number) {
+  const mats_ = [0x3a2a1c, 0x5a5a4e, 0x8a8478].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }));
+  const bits = Array.from({ length: 26 }, (_, i) => {
+    const o = new THREE.Mesh(i % 3 ? new THREE.BoxGeometry(0.28, 0.03, 0.1) : new THREE.CapsuleGeometry(0.04, 0.16, 3, 8), mats_[i % 3]);
+    o.position.set(((i * 7.31) % 1) * spanX * 2 - spanX, 0.135, z0 + ((i * 3.77) % 1) * (z1 - z0));
+    o.rotation.set(i % 3 ? 0 : PI / 2, i * 2.1, 0);
+    l.group.add(o);
+    return o;
+  });
+  // bubbles rise in small clusters
+  const bubble = new THREE.MeshPhysicalMaterial({ color: 0x9ab8b0, roughness: 0.05, transparent: true, opacity: 0.35 });
+  const foam = Array.from({ length: 18 }, (_, i) => {
+    const o = new THREE.Mesh(new THREE.SphereGeometry(0.02 + (i % 3) * 0.012, 8, 6), bubble);
+    o.position.set(Math.sin(i * 5.3) * spanX * 0.8, 0.12, z0 + ((i * 0.618) % 1) * (z1 - z0));
+    l.group.add(o);
+    return o;
+  });
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0, "rgba(190,220,210,.55)");
+  grad.addColorStop(1, "rgba(190,220,210,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const fogMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: mist, depthWrite: false });
+  const banks = Array.from({ length: 22 }, (_, i) => {
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), fogMat);
+    o.rotation.x = -PI / 2;
+    o.position.set(Math.sin(i * 2.7) * spanX, 0.2 + (i % 4) * 0.07, z0 + ((i * 0.381) % 1) * (z1 - z0));
+    l.group.add(o);
+    return o;
+  });
+  l.anim.push((t, dt) => {
+    bits.forEach((o, i) => {
+      o.position.z += dt * (0.05 + (i % 4) * 0.02);
+      if (o.position.z > z1) o.position.z = z0;
+      o.position.y = 0.135 + Math.sin(t * 1.6 + i) * 0.012;
+      o.rotation.y += dt * 0.08 * (i % 2 ? 1 : -1);
+    });
+    foam.forEach((o, i) => o.scale.setScalar(Math.max(0.01, Math.sin((t * 0.8 + i * 0.37) % PI))));
+    banks.forEach((o, i) => (o.position.x += Math.sin(t * 0.25 + i) * dt * 0.18));
+  });
+}
+
+/** a thin drizzle over the courtyard, the source of the rings in the puddles */
+function drizzle(l: Level) {
+  const n = 700, pos = new Float32Array(n * 6);
+  for (let i = 0; i < n; i++) {
+    const x = Math.random() * 56 - 28, y = Math.random() * 12, z = Math.random() * 52 - 8;
+    pos.set([x, y, z, x + 0.015, y + 0.28, z], i * 6);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const rain = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x9fb4d0, transparent: true, opacity: 0.22, depthWrite: false }));
+  rain.frustumCulled = false;
+  rain.name = "drizzle";
+  l.group.add(rain);
+  const p = geo.attributes.position as THREE.BufferAttribute;
+  l.anim.push((_, dt) => {
+    for (let i = 0; i < n; i++) {
+      let y = p.getY(i * 2) - dt * 9;
+      if (y < 0) y += 12;
+      p.setY(i * 2, y);
+      p.setY(i * 2 + 1, y + 0.28);
+    }
+    p.needsUpdate = true;
+  });
 }
 
 function drain() {
@@ -721,6 +778,7 @@ function drain() {
     col.door = "lowpipe";
   }
   water(l, 5.2, 106, -48, 0.14);
+  sewerLife(l, 2.2, -96, 2, 0.1);
   // the walkway that fails
   for (let z = -88; z > -100; z -= 0.6) b.box("rust", 0, -0.04, z, 5.2, 0.08, 0.5);
   for (const x of [-2.2, 2.2]) b.box("metalDark", x, 0.9, -94, 0.08, 0.08, 12);
@@ -730,13 +788,40 @@ function drain() {
 }
 
 // ---------------------------------------------------------------- below St. Aubrey
+let curled: THREE.BufferGeometry | null = null;
+/** a subject curled in its tank; one mesh, shared by every jar */
+function specimen(l: Level, x: number, z: number, turn: number) {
+  const P = (a: number, b: number, c: number) => new THREE.Vector3(a, b, c);
+  const seg = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => ({ a, b, ra, rb, bone: 0 });
+  curled ??= blobMesh([
+    seg(P(0, 0.55, 0.14), P(0, 0.5, 0.16), 0.17, 0.15),
+    seg(P(0, 0.42, 0.06), P(0, 0.15, -0.12), 0.07, 0.15),
+    seg(P(0, 0.15, -0.12), P(0, -0.25, -0.06), 0.15, 0.1),
+    ...[-1, 1].flatMap((s) => [
+      seg(P(s * 0.15, 0.3, 0), P(s * 0.2, -0.02, 0.18), 0.05, 0.035),
+      seg(P(s * 0.2, -0.02, 0.18), P(s * 0.05, 0.3, 0.3), 0.035, 0.022),
+      seg(P(s * 0.09, -0.26, -0.04), P(s * 0.15, 0.04, 0.26), 0.075, 0.045),
+      seg(P(s * 0.15, 0.04, 0.26), P(s * 0.07, -0.4, 0.14), 0.045, 0.028),
+    ]),
+    seg(P(0, -0.25, -0.06), P(0.1, -0.85, 0.05), 0.022, 0.008),
+    { ...seg(P(-0.06, 0.56, 0.3), P(-0.06, 0.56, 0.3), 0.04, 0.04), cut: true },
+    { ...seg(P(0.06, 0.55, 0.3), P(0.06, 0.55, 0.3), 0.032, 0.032), cut: true },
+  ], 0.02, 0.05, (p) => new THREE.Color(0xa89a8c).multiplyScalar(0.6 + noise3(p.x * 11, p.y * 11, p.z * 11) * 0.7), 0.012);
+  const mesh = new THREE.Mesh(curled, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, clearcoat: 0.8, emissive: 0x0a2a1c }));
+  mesh.position.set(x, 1.85, z);
+  mesh.rotation.y = turn * 0.3;
+  l.group.add(mesh);
+  l.anim.push((t) => (mesh.position.y = 1.85 + Math.sin(t * 0.5 + turn) * 0.06));
+}
+
 function depths() {
   const l = new Level("depths", { fog: 0x061614, density: 0.028, amb: 1.25, sky: 0x5a9c92, ground: 0x101a14, sun: 0.1, bg: 0x020706 });
   const b = l.b;
   l.bounds = [-18, 18, -18, 18];
   b.floor("concreteDark" as never, -18, 18, -18, 18, -0.02);
   for (const s of [-18, 18]) { b.wall("x", -18, 18, s, [], { mat: "tileGreen", h: 11 }); b.wall("z", -18, 18, s, [], { mat: "tileGreen", h: 11 }); }
-  water(l, 36, 36, 0, 0.12, 0x0a241e);
+  water(l, 36, 36, 0, 0.12, 0x020a08, 0.28);
+  sewerLife(l, 16, -17, 17, 0.14);
   for (let x = -12; x <= 12; x += 8) for (let z = -8; z <= 8; z += 16) {
     b.cyl("concrete", x, 5.5, z, 0.7, 11, 14);
     b.collide(x, z, 1.4, 1.4);
@@ -747,7 +832,7 @@ function depths() {
     b.cyl("metalDark", x, 0.25, -15, 1, 0.5, 20);
     b.cyl("glass", x, 1.9, -15, 0.85, 2.8, 20);
     b.cyl("metalDark", x, 3.45, -15, 1, 0.3, 20);
-    if (x !== 11.5) { b.ball("bone", x, 2.3, -15, 0.22, 1.25); b.cyl("bone", x, 1.5, -15, 0.16, 1.2, 8, 0.15); }
+    if (x !== 11.5) specimen(l, x, -15, x * 0.7);
     b.collide(x, -15, 2, 2);
     l.lamp(x, 3, -13.8, 0x50ffc0, 6, 7, x === 11.5);
   }

@@ -50,13 +50,13 @@ export const S = {
   m12: ["THE HUNT", "CUỘC SĂN"], m12a: ["Reconnect the relay on the roof", "Nối lại bộ tiếp sóng trên sân thượng"], m12b: ["Send your footage from the security console", "Gửi ảnh từ bàn điều khiển an ninh"],
   m13: ["THE FINAL SEQUENCE", "HỒI KẾT"], m13a: ["Get out. Or follow the truth further.", "Thoát ra. Hoặc đi tiếp đến cùng sự thật."],
   // scene 1
-  exName: ["MS. HALE — Executive Producer, Halcyon Media", "BÀ HALE — Giám đốc sản xuất, Halcyon Media"],
+  exName: ["MR. HALE — Executive Producer, Halcyon Media", "ÔNG HALE — Giám đốc sản xuất, Halcyon Media"],
   d1: ["HALE: Thirty years, and nobody got a camera past the gate of St. Aubrey. You did.", "HALE: Ba mươi năm, chưa ai mang được máy quay qua cổng St. Aubrey. Cô thì được."],
   d2: ["YOU: I got out. That was the hard part.", "BẠN: Tôi thoát ra được. Đó mới là phần khó."],
   d3: ["HALE: Patient files. A reactor under a children's ward. Do you know what that is worth to a broadcaster?", "HALE: Hồ sơ bệnh nhân. Một lò phản ứng dưới khu nhi. Cô biết với đài truyền hình thì nó đáng giá thế nào không?"],
   d4: ["YOU: Apparently a million dollars.", "BẠN: Có vẻ là một triệu đô."],
   d5: ["HALE: …Did you keep any copies?", "HALE: …Cô có giữ lại bản sao nào không?"],
-  d6: ["YOU: You're paying for exclusive. It's all yours.", "BẠN: Bà trả tiền độc quyền. Tất cả là của bà."],
+  d6: ["YOU: You're paying for exclusive. It's all yours.", "BẠN: Ông trả tiền độc quyền. Tất cả là của bà."],
   d7: ["HALE: Good. Some people would prefer it stayed buried. It's safer in one pair of hands.", "HALE: Tốt. Có những người muốn chuyện này nằm yên. Nằm trong một đôi tay thì an toàn hơn."],
   d8: ["HALE: Check your account.", "HALE: Kiểm tra tài khoản đi."],
   payTitle: ["TRANSFER COMPLETE", "CHUYỂN TIỀN THÀNH CÔNG"],
@@ -157,7 +157,7 @@ export const S = {
   c_tape: ["Play Linh's cassette", "Bật băng của Linh"], c_strike: ["Swing at him", "Vung đánh hắn"], c_flee: ["Run for the door", "Chạy ra cửa"],
   confront3: ["AN: …Where did you get her voice.", "AN: …Mày lấy giọng con bé ở đâu."],
   confront4: ["YOU: From the building that did this to you. I took its secrets out once. I sold them — to people I don't think ever meant to show them.", "BẠN: Từ chính nơi đã biến anh thành thế này. Tôi từng mang bí mật của nó ra ngoài. Rồi bán — cho những người tôi nghĩ sẽ không bao giờ công bố."],
-  confront5: ["AN: Hale. The television woman. Her company pays for this tower.", "AN: Hale. Mụ truyền hình. Công ty mụ ta trả tiền cho tòa nhà này."],
+  confront5: ["AN: Hale. The television woman. His company pays for this tower.", "AN: Hale. Lão truyền hình. Công ty lão ta trả tiền cho tòa nhà này."],
   c_coop: ["\"Then we find the rest of it. Together.\"", "\"Vậy mình đi tìm phần còn lại. Cùng nhau.\""], c_police: ["\"Give yourself up. I'll tell the police.\"", "\"Đầu thú đi. Tôi sẽ nói với công an.\""],
   hostile: ["AN: Liar.", "AN: Dối trá."],
   e_unknown_below: ["BELOW", "BÊN DƯỚI"],
@@ -206,6 +206,13 @@ export const S = {
   t5: ["YOU: Then we don't turn on the light.", "BẠN: Vậy thì đừng bật đèn."],
   t6: ["From the dark, something says your name in your own voice.", "Trong bóng tối, có thứ gọi tên bạn bằng chính giọng của bạn."],
   roster: ["CHAPTER 3", "CHƯƠNG 3"],
+  resident: ["Frightened resident", "Cư dân hoảng sợ"], talk: ["Talk", "Nói chuyện"],
+  r1: ["RESIDENT: Get away from those doors. He is inside the building.", "CƯ DÂN: Tránh xa mấy cái cửa đó ra. Hắn đang ở trong tòa nhà."],
+  r2: ["YOU: Who is? Did you see him?", "BẠN: Ai cơ? Bác thấy hắn rồi à?"],
+  r3: ["RESIDENT: A man in a raincoat. He knocks first. Always three times, very politely.", "CƯ DÂN: Một gã mặc áo mưa. Hắn gõ cửa trước. Lúc nào cũng ba tiếng, rất lịch sự."],
+  r4: ["NEIGHBOUR: …Did you hear that? That came from the stairs.", "HÀNG XÓM: …Nghe thấy không? Tiếng từ phía cầu thang."],
+  r5: ["RESIDENT: My neighbour on seven opened her door. She hasn't answered since.", "CƯ DÂN: Bà hàng xóm tầng bảy đã mở cửa. Từ đó không thấy bà ấy trả lời nữa."],
+  r6: ["YOU: Lock yourselves in. Don't open for anyone.", "BẠN: Hai người khóa cửa lại đi. Đừng mở cho bất kỳ ai."],
 } satisfies Record<string, [string, string]>;
 
 export type Key = keyof typeof S;

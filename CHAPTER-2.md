@@ -42,32 +42,33 @@ node tests/chapter2/ui.mjs    # reachability, keyboard, touch, layouts, Vietname
 
 ## Code map
 `src/chapter2/`: `Chapter2.ts` runtime, `story.ts` flags/missions/endings, `levels.ts` + `kit.ts` + `exterior.ts` world,
-`killer.ts` AI, `actors.ts` characters and creatures, `cinematics.ts`, `viewmodel.ts`, `sound.ts`, `strings.ts` (EN/VI), `save.ts`.
+`killer.ts` AI, `npc.ts` cast, `actors.ts` protagonist, `creatures.ts`, `director.ts`, `cinematics.ts`, `water.ts`, `vehicles.ts`, `dressing.ts`, `viewmodel.ts`, `sound.ts`, `strings.ts` (EN/VI), `save.ts`.
+
+## Visual overhaul
+- People: Rocketbox avatars with their own faces; gait matched to ground speed; head/eye tracking; jaw, blink and brow animation (`npc.ts`).
+- Cinematics: shot lists with wide, two-shot, over-the-shoulder, close-up and dolly (`director.ts`, `cinematics.ts`). New: homecoming, building notice, and an optional talk with two residents in the lobby (flag `met_resident`; no effect on missions or endings).
+- Depths creatures (non-lethal, endings unchanged): the Stalker lunges when light is held on it or you come too close; the Crawler rushes you if you run; the Watcher vanishes when stared at.
+- Tools: `tools/rocketbox/build.mjs` rebuilds the character assets.
 
 ## Known limitations
 - Floors, stairwell and elevator are separate areas joined by a short fade; you cannot walk up the stairs.
 - One primary tower with 8 apartments (one locked); the other two towers are exterior only.
-- The killer reuses the protagonist's skeleton and animation clips under a coat and mask; officers and residents are the same rig re-dressed.
-- No spoken voice acting: dialogue is subtitled (cassettes use the browser's speech synthesis).
-- Sounds are synthesised. No rain, and no thrown-object distraction.
-- Tested with desktop and phone-sized Chromium on software rendering, not on a physical phone or GPU; frame rate is unmeasured.
-- Playtime against the 35–50 minute target has not been measured with a human player; expect noticeably less for someone who knows the route.
+- No recorded voice acting: mouths move to a procedural envelope, not to phonemes.
+- The protagonist keeps the Chapter 1 explorer rig: head tracking and arm gestures, but no facial animation.
+- Vehicles and creatures are generated in code; they are not scanned or hand-sculpted models.
+- No KTX2 or distance LOD. The single-file build grew from 11.0 MB to about 17.5 MB, and all characters load with the chapter.
+- Tested only on headless Chromium with software rendering; no frame rate was measured on a GPU or phone.
 
 ## Last verified results
 | Suite | Result |
 |---|---|
-| `story.test.mjs` (ending rules, saves, strings) | 5/5 |
-| `e2e.mjs` (playthrough, four endings, collection) | 43/43 |
-| `ui.mjs` (reachability, keyboard, touch, layouts, Vietnamese) | 52/52 |
+| `story.test.mjs` | 5/5 |
+| `e2e.mjs` | 45/45 |
+| `ui.mjs` | 52/52 |
 | `ch1-smoke.mjs` | 12/12 |
+| `multiplayer.cjs` | 20 checks passed, none failed; run stopped on a 30 s screenshot timeout, so it is incomplete |
 
-Existing Chapter 1 scripts, compared with the untouched original (commit 531db84):
-`walk.cjs` and `ai.cjs` match (AI 31 pass / 0 fail; one randomised chase trial differed), `mobile-fps-controls`, `ending-player-avatar` and `resolution-placement` pass.
-`play.cjs` reports the same 122 `FAIL` lines on both, and `quest-hints.cjs` fails on both: they are out of date, not regressions.
-`entity-sync.cjs` and `multiplayer.cjs` need a running server and were **not** verified.
-`tsc --noEmit` reports only two unused-variable errors that already exist in `HorrorDirector.ts`.
-
-`e2e.mjs` moves the player by teleporting to objects, then uses the real focus, interaction, camera, combat and movement code. It is not a substitute for a human playing through.
+`tsc --noEmit` reports only the two unused variables that already existed in `HorrorDirector.ts`.
 
 ## Merging into the repository
-No new npm dependencies are needed. Keep the repository's own `package.json` and `package-lock.json`; copy everything else.
+No new runtime dependencies are needed (Playwright is only for the browser tests). Keep the repository's own `package.json` and `package-lock.json`; copy everything else.

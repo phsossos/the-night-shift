@@ -51,7 +51,7 @@ try {
     await shot(page, "payment");
     await ev(page, () => window.press("over"));
     check("payment received", await ev(page, () => window.__ch2.data.flags.paid));
-    await ev(page, () => { window.use("office_exit"); window.sim(1.5); });
+    await ev(page, () => { window.use("office_exit"); window.sim(1.5); window.__ch2.skip(); window.sim(0.1); });
     check("office -> rented apartment", await ev(page, () => window.__ch2.data.zone === "flat"));
   });
   await stage("apartment + notice", async () => {
@@ -59,7 +59,11 @@ try {
     check("cannot leave before the notice", await ev(page, () => window.__ch2.data.zone === "flat"));
     await ev(page, () => { window.use("boxes"); window.close(); window.use("laptop"); window.close(); window.sim(3); window.use("phone"); });
     await shot(page, "notice");
-    await ev(page, () => { window.close(); window.sim(14); window.use("take_camera"); window.use("take_torch"); });
+    await ev(page, () => { window.close(); window.sim(1); });
+    check("emergency notice plays as a cinematic", await ev(page, () => window.__ch2.mode === "CINE"));
+    await ev(page, () => { window.sim(14); });
+    check("control returns after the notice", await ev(page, () => window.__ch2.mode === "PLAY"));
+    await ev(page, () => { window.use("take_camera"); window.use("take_torch"); });
     check("camera and flashlight obtained", await ev(page, () => ["camera", "torch"].every((i) => window.__ch2.data.inv.includes(i))));
     await shot(page, "flat_after");
     await ev(page, () => { window.use("flat_exit"); window.sim(1.5); });
@@ -256,7 +260,7 @@ try {
     await shot(page, "swept");
     await ev(page, () => window.sim(9));
     await shot(page, "wake");
-    await ev(page, () => window.sim(12));
+    await ev(page, () => window.sim(17));
     check("both survive and wake in the lower facility", await ev(page, () => { const g = window.__ch2; return g.data.zone === "depths" && g.mode === "PLAY" && g.killerBody.root.visible; }));
     await ev(page, () => { window.sim(5); });
     await shot(page, "depths");
