@@ -6,7 +6,6 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { defaultTouchControls, GameData, Mode, newGameData, Settings, ZoneId } from "./GameState";
-import { DEFAULT_SERVER_URL } from "../net/serverUrl";
 import { PORTRAIT_PHONE_QUERY } from "../ui/RotateGate";
 import { EventManager } from "./EventManager";
 import { Timeline } from "./Timeline";
@@ -87,6 +86,11 @@ export class Game implements Host {
   player = new PlayerController();
   hands = new HandRig();
   mp = new Multiplayer();
+  /** the whole room moves on: the host swaps in Chapter 2 and keeps this connection */
+  onAdvance: ((mp: Multiplayer) => void) | null = null;
+  private handedOff = false;
+  private goodEndingRunning = false;
+  private advanceTimer = 0;
   /** co-op progress lives in memory so it never overwrites the single-player save */
   private mpCheckpoint: GameData | null = null;
   private mpWorldReady = false;
@@ -194,6 +198,7 @@ export class Game implements Host {
     this.mp.onConnectionStatus = (status) => {
       this.ui.toast(status === "reconnecting" ? "Connection interrupted — reconnecting…" : "Connection restored.");
     };
+    this.mp.onChapterAdvance = () => this.startTeamEnding();
     this.mp.onEntityOwner = () => this.refreshEntityAuthority();
     this.mp.onEntitySpawningDisabled = (disabled) => this.applyEntitySpawningDisabled(disabled);
     this.mp.onChatHistory = (messages) => {
@@ -341,11 +346,15 @@ export class Game implements Host {
 
   dispose() {
     this.disposed = true;
-    this.mp.leave();
+    clearTimeout(this.advanceTimer);
+    if (this.handedOff) this.mp.detach();
+    else this.mp.leave();
     disposeCharacterAsset();
     cancelAnimationFrame(this.raf);
     this.abort.abort();
     this.renderer?.dispose();
+    this.renderer?.forceContextLoss();
+    delete (window as any).__tls;
     void this.audio.ctx?.close();
     this.container.replaceChildren();
   }
@@ -521,6 +530,7 @@ export class Game implements Host {
 
   // ---------------- menus ----------------
   showMenu() {
+    this.goodEndingRunning = false;
     this.mpWorldReady = false;
     this.ui.setChatAvailable(false);
     this.ui.clearChat();
@@ -593,8 +603,7 @@ export class Game implements Host {
 
   private openMultiplayer() {
     this.ui.multiplayer({
-      url: DEFAULT_SERVER_URL,
-      join: (url, name, code) => this.joinMultiplayer(url, name, code),
+      join: (name, code) => this.joinMultiplayer(name, code),
       back: () => {
         this.mp.leave();
         this.showMenu();
@@ -603,11 +612,14 @@ export class Game implements Host {
   }
 
   /** Co-op session: progression is shared; new arrivals use the first player as their room spawn anchor. */
-  async joinMultiplayer(url: string, name: string, code: string) {
+  async joinMultiplayer(name: string, code: string) {
     this.audio.init();
     this.mpWorldReady = false;
     this.ui.clearChat();
-    const spawn = await this.mp.join(url, name, code);
+    const spawn = await this.mp.join(name, code);
+    this.goodEndingRunning = false;
+    // the room is already past the hospital: go straight to where the others are
+    if (this.mp.chapter === 2) return this.handOff();
     this.applyEntitySpawningDisabled(this.mp.entitySpawningDisabled);
     this.ui.setChatAvailable(true);
     const data = newGameData();
@@ -783,11 +795,12 @@ export class Game implements Host {
     return {
       x: this.player.pos.x, z: this.player.pos.z, y: this.player.height, yaw: this.player.yaw, pitch: this.player.pitch,
       zone: this.data.zone, crouch: this.player.crouching, flashlight: this.flashlight.on && this.data.battery > 0,
-      action, running: this.player.running, downed: this.mode === "GAME_OVER" || h === "death", hidden: this.mode === "HIDING",
+      action, running: this.player.running, downed: this.mode === "GAME_OVER" || h === "death", hidden: this.mode === "HIDING" || (!!this.cine && h !== "death"),
     };
   }
 
   newGame() {
+    this.goodEndingRunning = false;
     this.mpWorldReady = false;
     this.mp.leave();
     this.mpCheckpoint = null;
@@ -894,8 +907,6 @@ export class Game implements Host {
 
   playTape(id: string) {
     const d = itemDef(id);
-    this.audio.tape();
-    this.audio.voice(d.text ?? "");
     this.ui.subtitle(d.text ?? "", 16);
   }
 
@@ -915,6 +926,12 @@ export class Game implements Host {
     this.ui.clearText();
     this.ui.showHud(false);
     this.distort = this.damage = 0;
+    if (this.mp.active && (kind === "good" || this.mp.chapter === 2)) {
+      this.mp.advanceChapter();
+      this.ui.open("dim-bg", el("div", "panel center", "<h2>GOOD ENDING – THE WAY OUT</h2><p>Your whole team is moving to Chapter 2…</p>"));
+      this.advanceTimer = window.setTimeout(() => this.handOff(), 3500);
+      return;
+    }
     this.ui.ending(kind, { replay: () => this.newGame(), menu: () => this.showMenu() });
   }
 
@@ -1204,7 +1221,47 @@ export class Game implements Host {
     this.setFlag("escaped");
     this.mode = "CUTSCENE";
     this.ui.showHud(false);
+    this.goodEndingRunning = true;
     this.cine = goodEnding(this);
+    if (this.mp.active) {
+      // make sure the room has the drained flood gate before asking it to move on
+      this.mp.publishWorld(this.sharedWorldSnapshot());
+      this.mp.advanceChapter();
+    }
+  }
+
+  /** A team mate got out: everyone watches the same good ending, wherever they were. */
+  private startTeamEnding() {
+    if (!this.mp.active || this.disposed || this.goodEndingRunning || !this.world) return;
+    this.goodEndingRunning = true;
+    this.ui.close();
+    this.ui.closeChat(false);
+    this.ui.fade(0);
+    this.ui.clearText();
+    this.ui.hideQuestLocator();
+    this.audio.stopVoice();
+    this.unlock();
+    this.keypadPress = null;
+    this.lastDoc = null;
+    this.hiding = this.approach = null;
+    this.director.reset();
+    this.hands.stop();
+    this.handsVisible = true;
+    this.distort = this.damage = 0;
+    this.player.keys.clear();
+    this.player.shake = 0;
+    this.data.flags.escaped = true;
+    this.mode = "CUTSCENE";
+    this.ui.showHud(false);
+    this.cine = goodEnding(this);
+    this.ui.toast("A team mate found the way out!");
+  }
+
+  private handOff() {
+    if (this.disposed || this.handedOff || !this.onAdvance) return;
+    this.handedOff = true;
+    this.mp.detach();
+    this.onAdvance(this.mp);
   }
 
   private caught() {
@@ -1389,6 +1446,8 @@ export class Game implements Host {
     }
     this.ui.mobileControls.setVisible(this.settings.mobileControls.enabled && (m === "PLAYING" || m === "HIDING"));
     // the network keeps running while a local menu is open: team mates do not freeze
+    // cutscenes show one character only: nobody else may walk into (or block) the shot
+    this.mp.cinematic = !!this.cine || this.mode === "CUTSCENE" || this.mode === "ENDING";
     this.mp.update(dt, this.camera, this.data.zone, () => this.localUpdate(), () => this.sharedWorldSnapshot());
     this.refreshEntityAuthority();
     if (m === "PAUSED" || m === "INVENTORY" || m === "PUZZLE") {

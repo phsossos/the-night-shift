@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import url from "../assets/explorer.glb?url";
+const url = "/assets/explorer.glb";
 
 export interface CharacterTemplate {
   scene: THREE.Group;

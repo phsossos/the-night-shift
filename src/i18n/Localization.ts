@@ -6,7 +6,19 @@ const VI: Record<string, string> = {
   "Could not join. Check that the server is running and the room is not full.": "Không vào được. Hãy kiểm tra máy chủ đang chạy và phòng chưa đầy.",
   "Up to 4 players. Shared objectives, collected items and doors sync for the room. Keep the same room code to play together.": "Tối đa 4 người. Nhiệm vụ, vật phẩm đã nhặt và trạng thái cửa được đồng bộ trong phòng. Hãy dùng cùng mã phòng để chơi cùng nhau.",
   "Connection interrupted — reconnecting…": "Kết nối bị gián đoạn — đang kết nối lại…",
+  "Secret settings": "Cài đặt bí mật", "UNLOCK": "MỞ KHÓA", "Incorrect password.": "Sai mật khẩu.",
+  "Design, code, procedural models & audio: built with Three.js and WebAudio.": "Thiết kế, mã nguồn, mô hình và âm thanh: được xây dựng bằng Three.js và WebAudio.",
+  "Step back [Esc]": "Lùi lại [Esc]", "RELEASE ": "MỞ ",
+  "It sees me!": "Nó thấy mình rồi!",
+  'PA: "Attention. Containment failure on Sublevel B. All staff remain at your stations."': 'Loa: "Chú ý. Sự cố rò rỉ tại tầng hầm B. Toàn bộ nhân viên giữ nguyên vị trí."',
+  "Shutter released. It's loose on this floor now. Stay quiet.": "Cửa chắn đã mở. Giờ nó đang lảng vảng ở tầng này. Giữ im lặng.",
+  "Only the room host can change this setting.": "Chỉ chủ phòng mới đổi được cài đặt này.",
+  "The storm drain. Straight on, then left, right, right.": "Cống thoát nước. Đi thẳng, rồi trái, phải, phải.",
   "Connection restored.": "Đã khôi phục kết nối.",
+  "CHAT · ENTER": "TRÒ CHUYỆN · ENTER", "TEAM COMMS": "KÊNH ĐỒNG ĐỘI", "SEND": "GỬI", "Message your team…": "Nhắn cho đồng đội…",
+  "A team mate found the way out!": "Một đồng đội đã tìm được lối thoát!",
+  "Your whole team is moving to Chapter 2…": "Cả đội đang được dịch chuyển sang Chương 2…",
+  "Could not join. Check your connection and that the room is not full.": "Không vào được. Hãy kiểm tra mạng và đảm bảo phòng chưa đầy.",
   // Menus and settings
   "THE LAST SHIFT": "CA TRỰC CUỐI CÙNG", "Chapter 1: The Abandoned Hospital": "Chương 1: Bệnh viện bỏ hoang",
   "Chapter Selection": "Chọn chương", "BLOCK": "ĐỠ", "New Game": "Trò chơi mới", "Continue": "Tiếp tục", "Settings": "Cài đặt", "Credits": "Đội ngũ phát triển", "Exit": "Thoát",
@@ -204,6 +216,7 @@ export function translateText(input: string, language: Language): string {
   }
   const counted = input.match(/^(.*) \((\d+\/\d+)\)$/);
   if (counted) return `${translateText(counted[1], language)} (${counted[2]})`;
+  if (input.startsWith("RELEASE ")) return "MỞ " + translateText(input.slice(8), language);
   if (input.startsWith("Collected: ")) return "Đã thu thập: " + translateText(input.slice(11), language);
   if (input.startsWith("Endings unlocked: ")) return "Kết thúc đã mở khóa: " + input.slice(18);
   if (input.startsWith("Hint activated: ")) return "Đã bật gợi ý: " + translateText(input.slice(16), language);

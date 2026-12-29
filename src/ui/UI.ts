@@ -39,6 +39,8 @@ export class UI {
   private chatLog = el("div", "mp-chat-log");
   private chatInput = el("input", "chat-input") as HTMLInputElement;
   private chatEnabled = false;
+  private chatTitle = el("strong", "", "TEAM COMMS");
+  private chatSend = button("SEND", () => {}, "chat-send");
   private hudVisible = false;
   private chatOpenState = false;
   private unreadChat = 0;
@@ -58,7 +60,7 @@ export class UI {
     this.hud.append(this.obj, this.cross, this.prompt, this.bat, this.stam, this.locator);
 
     const heading = el("div", "chat-heading");
-    heading.append(el("strong", "", "TEAM COMMS"), button("×", () => this.closeChat(), "chat-close"));
+    heading.append(this.chatTitle, button("×", () => this.closeChat(), "chat-close"));
     this.chatLog.setAttribute("aria-live", "polite");
     this.chatInput.type = "text";
     this.chatInput.maxLength = 220;
@@ -71,7 +73,8 @@ export class UI {
       this.chatInput.value = "";
     };
     const form = el("form", "chat-form");
-    const send = button("SEND", submitChat, "chat-send");
+    const send = this.chatSend;
+    send.onclick = submitChat;
     send.type = "button";
     form.append(this.chatInput, send);
     form.addEventListener("submit", (event) => {
@@ -103,6 +106,11 @@ export class UI {
     this.lastPrompt = "";
     this.lastBat = "";
     document.documentElement.lang = language === "vi" ? "vi" : "en";
+    this.chatTitle.textContent = this.tr("TEAM COMMS");
+    this.chatSend.textContent = this.tr("SEND");
+    this.chatInput.placeholder = this.tr("Message your team…");
+    this.chatToggle.textContent = this.chatLabel();
+    this.mobileControls.setLanguage(language);
   }
 
   tr(value: string) {
@@ -136,11 +144,16 @@ export class UI {
     else this.openChat();
   }
 
+  private chatLabel() {
+    const base = this.tr("CHAT · ENTER");
+    return this.unreadChat > 0 ? `${base} · ${this.unreadChat}` : base;
+  }
+
   openChat() {
     if (!this.chatEnabled || this.chatOpenState) return;
     this.chatOpenState = true;
     this.unreadChat = 0;
-    this.chatToggle.textContent = "CHAT · ENTER";
+    this.chatToggle.textContent = this.chatLabel();
     this.chatPanel.classList.remove("hidden");
     this.chatInput.focus();
     this.onChatOpen();
@@ -157,7 +170,7 @@ export class UI {
   clearChat() {
     this.chatLog.replaceChildren();
     this.unreadChat = 0;
-    this.chatToggle.textContent = "CHAT · ENTER";
+    this.chatToggle.textContent = this.chatLabel();
   }
 
   appendChatMessage(message: ChatMessage) {
@@ -175,7 +188,7 @@ export class UI {
     this.chatLog.scrollTop = this.chatLog.scrollHeight;
     if (!this.chatOpenState) {
       this.unreadChat++;
-      this.chatToggle.textContent = this.unreadChat > 0 ? `CHAT · ENTER · ${this.unreadChat}` : "CHAT · ENTER";
+      this.chatToggle.textContent = this.chatLabel();
     }
   }
 
@@ -280,7 +293,7 @@ export class UI {
     this.open("mainmenu", box);
   }
 
-  multiplayer(o: { url: string; join(url: string, name: string, code: string): Promise<void>; back(): void }) {
+  multiplayer(o: { join(name: string, code: string): Promise<void>; back(): void }) {
     const p = el("div", "panel settings");
     p.append(el("h2", "", this.tr("MULTIPLAYER")));
     const field = (label: string, key: string, value: string, max: number, remember = true) => {
@@ -300,17 +313,16 @@ export class UI {
       };
     };
     const name = field("Player name", "name", "", 16);
-    const url = field("Server address", "server", o.url, 120);
     const code = field("Room code", "code", "", 24, false);
     const status = el("p", "dim");
     const go = button("Join", async () => {
       (go as HTMLButtonElement).disabled = true;
       status.textContent = this.tr("Connecting…");
       try {
-        await o.join(url() || o.url, name(), code() || "night");
+        await o.join(name(), code() || "night");
       } catch (err) {
         console.warn(err);
-        status.textContent = this.tr("Could not join. Check that the server is running and the room is not full.");
+        status.textContent = this.tr("Could not join. Check your connection and that the room is not full.");
         (go as HTMLButtonElement).disabled = false;
       }
     });
@@ -460,9 +472,9 @@ export class UI {
     const ids: TouchControlId[] = ["move", "interact", "flashlight", "crouch", "sprint", "jump", "inventory", "reload", "pause", "camera", "shutter", "block"];
     const hide = new Set<TouchControlId>(this.root.classList.contains("chapter2") ? CHAPTER1_ONLY : CHAPTER2_ONLY);
     const labels: Record<TouchControlId, string> = {
-      move: this.tr("MOVE"), interact: this.tr("USE"), flashlight: this.tr("LIGHT"), crouch: this.tr("CROUCH"), sprint: "AUTO",
+      move: this.tr("MOVE"), interact: this.tr("USE"), flashlight: this.tr("LIGHT"), crouch: this.tr("CROUCH"), sprint: this.language === "vi" ? "CHẠY" : "AUTO",
       jump: this.tr("JUMP"), inventory: this.tr("BAG"), reload: this.tr("RELOAD"), pause: "Ⅱ",
-      camera: "CAM", shutter: "SNAP/HIT", block: this.tr("BLOCK"),
+      camera: this.language === "vi" ? "M.ẢNH" : "CAM", shutter: this.language === "vi" ? "CHỤP/ĐÁNH" : "SNAP/HIT", block: this.tr("BLOCK"),
     };
     const preview = new Map<TouchControlId, HTMLElement>();
     const place = (id: TouchControlId) => {

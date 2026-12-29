@@ -8,7 +8,9 @@ import { blobMesh, noise3, type Blob } from "./sdf";
 export type Role = "hale" | "assistant" | "guard" | "officer_m" | "officer_f" | "medic" | "elder" | "res_f" | "res_f2" | "res_m" | "res_m2" | "killer";
 export type Emotion = "neutral" | "fear" | "angry" | "sad" | "smile" | "surprise";
 
-const urls = import.meta.glob("./people/*.glb", { query: "?url", import: "default", eager: true }) as Record<string, string>;
+const urls: Record<string, string> = Object.fromEntries(
+  ["anims", "assistant", "elder", "guard", "hale", "killer", "medic", "officer_f", "officer_m", "res_f", "res_f2", "res_m", "res_m2"].map((n) => [`./people/${n}.glb`, `/people/${n}.glb`]),
+);
 const templates = new Map<string, THREE.Group>();
 const clips = new Map<string, THREE.AnimationClip>();
 let speeds: Record<string, number> = {};

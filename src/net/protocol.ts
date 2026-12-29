@@ -1,11 +1,10 @@
-/** Shared by the browser client and server/index.ts. Plain constants and types only. */
-export const ROOM_NAME = "last_shift";
+/** Shared by the browser client and the /api/mp room. Plain constants, types and pure helpers only. */
+import type { Zone2 } from "../chapter2/story";
 export const MAX_PLAYERS = 4;
 export const SEND_HZ = 20;
 export const WORLD_SYNC_HZ = 4;
 /** Entity snapshots are relayed by the elected room authority. */
 export const ENTITY_SYNC_HZ = 12;
-export const PORT = 2567;
 
 export type ZoneName = "surface" | "basement" | "sewer";
 export type ActionName = "" | "interact" | "pickup" | "push" | "kneel";
@@ -57,7 +56,7 @@ export interface PlayerUpdate {
   y: number;
   yaw: number;
   pitch: number;
-  zone: ZoneName;
+  zone: ZoneName | Zone2;
   crouch: boolean;
   running: boolean;
   flashlight: boolean;
@@ -96,3 +95,40 @@ export const emptySharedWorld = (): SharedWorldState => ({ flags: {}, inventory:
 export const SPAWNS: readonly [number, number][] = [[-0.8, 31], [0.8, 31], [-2.2, 31.4], [2.2, 31.4]];
 export const SLOT_COLORS = ["#e9b44c", "#5ec8c0", "#d9667b", "#9bd063"];
 export const SLOT_BADGES = ["◆", "●", "▲", "■"];
+
+/** Chapter 2 progression the whole room shares. Health, weapons and position stay personal. */
+export interface Ch2Shared {
+  flags: Record<string, boolean>;
+  inv: string[];
+  evidence: string[];
+  clues: string[];
+  secrets: string[];
+  doors: Record<string, string>;
+}
+export const emptyCh2Shared = (): Ch2Shared => ({ flags: {}, inv: [], evidence: [], clues: [], secrets: [], doors: {} });
+
+/** one-time presentation flags: every player has to see these moments for themselves */
+const CH2_PERSONAL = /^(braced_|broke_|ending_|seen_court|ding|glimpse|slam_704|lights_f12|confronted|chase_started|cam_hint|roof_hint|fell_together|met_resident)/;
+export const ch2SharedFlag = (key: string) => /^[a-zA-Z0-9_]{1,48}$/.test(key) && !["__proto__", "prototype", "constructor"].includes(key) && !CH2_PERSONAL.test(key);
+
+/** Merge an untrusted patch into `target`. Returns true if anything changed. */
+export function mergeCh2Shared(target: Ch2Shared, raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const patch = raw as Partial<Ch2Shared>;
+  let changed = false;
+  for (const [key, value] of Object.entries(patch.flags ?? {}).slice(0, 128)) {
+    if (value === true && ch2SharedFlag(key) && !target.flags[key]) { target.flags[key] = true; changed = true; }
+  }
+  for (const field of ["inv", "evidence", "clues", "secrets"] as const) {
+    const list = patch[field];
+    if (!Array.isArray(list)) continue;
+    for (const id of list.slice(0, 32)) {
+      if (typeof id === "string" && /^[a-zA-Z0-9_]{1,48}$/.test(id) && target[field].length < 64 && !target[field].includes(id)) { target[field].push(id); changed = true; }
+    }
+  }
+  for (const [id, state] of Object.entries(patch.doors ?? {}).slice(0, 64)) {
+    if (!/^[a-zA-Z0-9_]{1,48}$/.test(id) || !["open", "closed", "locked", "broken"].includes(state)) continue;
+    if (target.doors[id] !== state) { target.doors[id] = state; changed = true; }
+  }
+  return changed;
+}

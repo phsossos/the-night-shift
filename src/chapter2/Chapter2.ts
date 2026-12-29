@@ -33,6 +33,8 @@ import {
   gateEnding, newData, simpReady, trueReady, type Ch2Data, type ConfrontChoice, type EndingId, type Zone2,
 } from "./story";
 import { Store } from "./save";
+import { Multiplayer } from "../net/Multiplayer";
+import { emptyCh2Shared, mergeCh2Shared, type Ch2Shared, type PlayerUpdate } from "../net/protocol";
 
 export type Mode = "LOADING" | "MENU" | "PLAY" | "HIDE" | "CINE" | "MODAL" | "PAUSE" | "DEAD" | "ENDING";
 
@@ -109,7 +111,15 @@ export class Chapter2 {
   private hudKey = "";
   private onExit: () => void;
 
-  constructor(container: HTMLElement, onExit: () => void) {
+  /** co-op session carried over from Chapter 1; null when playing alone */
+  private mp: Multiplayer | null;
+  private mpCheckpoint: Ch2Data | null = null;
+  private mpReady = false;
+  private mpClock = 0;
+  private remoteDoors: Record<string, string> = {};
+
+  constructor(container: HTMLElement, onExit: () => void, mp: Multiplayer | null = null) {
+    this.mp = mp;
     this.container = container;
     this.onExit = onExit;
     container.classList.add("chapter2");
@@ -231,7 +241,9 @@ export class Chapter2 {
     this.composer.addPass(new OutputPass());
     this.bindInput();
     this.applySettings();
-    this.showMenu();
+    if (this.mp) await this.startCoop();
+    else this.showMenu();
+    if (this.disposed) return;
     (window as any).__ch2 = this;
     if (new URLSearchParams(location.search).has("debug")) (window as any).__cine = cine;
     this.clock.getDelta();
@@ -240,6 +252,9 @@ export class Chapter2 {
 
   dispose() {
     this.disposed = true;
+    this.mp?.detach();
+    this.mp?.leave();
+    this.mp = null;
     cancelAnimationFrame(this.raf);
     this.abort.abort();
     this.sound.dispose();
@@ -308,7 +323,7 @@ export class Chapter2 {
     this.container.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     this.container.addEventListener("pointerdown", () => this.sound.init(), { signal });
     document.addEventListener("pointerlockchange", () => {
-      if (!touch() && !this.debug && !document.pointerLockElement && (this.mode === "PLAY" || this.mode === "HIDE")) this.pause();
+      if (!touch() && !this.debug && !document.pointerLockElement && !this.ui.isChatOpen && (this.mode === "PLAY" || this.mode === "HIDE")) this.pause();
     }, { signal });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && (this.mode === "PLAY" || this.mode === "HIDE")) this.pause();
@@ -360,6 +375,13 @@ export class Chapter2 {
     const c = e.code;
     if (["Tab", "Space"].includes(c)) e.preventDefault();
     if (e.repeat) return;
+    if (this.mp && c === "Enter" && ["PLAY", "HIDE", "PAUSE"].includes(this.mode)) {
+      e.preventDefault();
+      this.player.keys.clear();
+      if (this.ui.isChatOpen) this.ui.closeChat();
+      else this.ui.openChat();
+      return;
+    }
     if (this.mode === "PLAY") {
       this.player.keys.add(c);
       if (c === "KeyE") this.interact();
@@ -377,8 +399,115 @@ export class Chapter2 {
     else if (this.mode === "CINE" && (c === "Escape" || c === "Enter")) this.skip();
   }
 
+  // ------------------------------------------------------------ co-op
+  private async startCoop() {
+    const mp = this.mp!;
+    this.ui.loading(0.9, this.t("loading"));
+    await mp.attach();
+    if (this.disposed) return;
+    this.scene.add(mp.group);
+    this.data = newData();
+    this.sound.init();
+
+    mp.onWorldState = mp.onEntityState = () => {};
+    mp.onEntityOwner = () => {};
+    mp.onEntityEvent = () => {};
+    mp.onEntityNoise = () => {};
+    mp.onEntitySpawningDisabled = () => {};
+    mp.onChapterAdvance = () => {};
+    mp.onLost = () => {
+      this.ui.toast(this.ui.tr("Connection to the server was lost."));
+      this.leaveCoop();
+    };
+    mp.onConnectionStatus = (status) => this.ui.toast(status === "reconnecting" ? "Connection interrupted — reconnecting…" : "Connection restored.");
+    mp.onChatHistory = (messages) => {
+      this.ui.clearChat();
+      for (const m of messages) this.ui.appendChatMessage(m);
+    };
+    mp.onChatMessage = (m) => this.ui.appendChatMessage(m);
+    this.ui.onChatSend = (text) => mp.sendChat(text);
+    this.ui.onChatOpen = () => { this.player.keys.clear(); this.blocking = false; this.unlock(); };
+    this.ui.onChatClose = () => { if (this.mode === "PLAY" || this.mode === "HIDE") this.lock(); };
+    this.ui.setChatAvailable(true);
+
+    // late joiners need the team's progress before choosing where to start
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 2500);
+      mp.onCh2State = () => { clearTimeout(timer); resolve(); };
+      mp.requestCh2();
+    });
+    if (this.disposed || !this.mp) return;
+    mp.onCh2State = (state) => this.applyShared(state);
+    this.ui.close();
+    this.resetRun();
+    this.mpReady = true;
+    this.remoteDoors = {};
+    this.applyShared(mp.ch2State);
+    if (this.data.flags.left_flat) {
+      this.mode = "PLAY";
+      this.enter("court", "start", false);
+      this.ui.showHud(true);
+    } else cine.office(this);
+    this.mpCheckpoint = structuredClone(this.data);
+    if (this.data.zone === "court") {
+      this.mpCheckpoint.pos = [this.player.pos.x, this.player.pos.z];
+      this.mpCheckpoint.yaw = this.player.yaw;
+    }
+    this.toast("coopStart");
+  }
+
+  private leaveCoop() {
+    const mp = this.mp;
+    if (!mp) return;
+    this.mp = null;
+    this.mpReady = false;
+    this.mpCheckpoint = null;
+    this.ui.setChatAvailable(false);
+    this.ui.clearChat();
+    mp.detach();
+    mp.leave();
+  }
+
+  /** Fold the team's progress into ours without touching our position, health or weapon. */
+  private applyShared(shared: Ch2Shared) {
+    if (!this.mpReady) return;
+    const d = this.data;
+    const had = d.inv.includes("torch");
+    const mine: Ch2Shared = { ...emptyCh2Shared(), flags: d.flags, inv: d.inv, evidence: d.evidence, clues: d.clues, secrets: d.secrets };
+    let changed = mergeCh2Shared(mine, { ...shared, doors: {} });
+    for (const [id, state] of Object.entries(shared.doors)) {
+      if (this.remoteDoors[id] === state) continue;
+      this.remoteDoors[id] = state;
+      if (d.doors[id] !== state) { d.doors[id] = state; changed = true; }
+    }
+    if (!had && d.inv.includes("torch")) this.hands.flashlight.on = true;
+    if (!changed || !this.level) return;
+    this.syncDoors(false);
+    this.syncProps();
+    this.hudKey = "";
+  }
+
+  private coopUpdate(dt: number) {
+    const mp = this.mp;
+    if (!mp || !this.mpReady || !this.level) return;
+    // cutscenes show one character only
+    const cinematic = this.mode === "CINE" || this.mode === "ENDING" || !!this.cine;
+    mp.cinematic = cinematic;
+    const p = this.player;
+    mp.update(dt, this.camera, this.data.zone, (): PlayerUpdate => ({
+      x: p.pos.x, z: p.pos.z, y: p.height, yaw: p.yaw, pitch: p.pitch, zone: this.data.zone,
+      crouch: p.crouching, running: p.running, flashlight: this.hands.flashlight.on && this.data.inv.includes("torch"),
+      action: "", downed: this.mode === "DEAD", hidden: this.mode === "HIDE" || cinematic,
+    }));
+    if ((this.mpClock += dt) < 0.25) return;
+    this.mpClock = 0;
+    const d = this.data;
+    mp.publishCh2({ flags: d.flags, inv: d.inv, evidence: d.evidence, clues: d.clues, secrets: d.secrets, doors: d.doors });
+  }
+
   // ------------------------------------------------------------ menus
   showMenu() {
+    this.leaveCoop();
     this.unlock();
     this.mode = "MENU";
     this.cine = null;
@@ -522,6 +651,7 @@ export class Chapter2 {
 
   // ------------------------------------------------------------ game flow
   newGame() {
+    this.leaveCoop();
     this.sound.init();
     Store.clear();
     this.data = newData();
@@ -531,10 +661,15 @@ export class Chapter2 {
 
   continueGame() {
     this.sound.init();
-    const d = Store.load();
+    // in co-op the checkpoint lives in memory and never overwrites the solo save
+    const d = this.mp ? structuredClone(this.mpCheckpoint) : Store.load();
     if (!d) return this.newGame();
     this.data = d;
     this.resetRun();
+    if (this.mp) {
+      this.remoteDoors = {};
+      this.applyShared(this.mp.ch2State);
+    }
     // already playing when we arrive, so the area's people and threats are set up again
     this.mode = "PLAY";
     this.enter(d.zone, [d.pos[0], d.pos[1], d.yaw], false);
@@ -570,7 +705,8 @@ export class Chapter2 {
     this.data.checkpoint = label;
     this.data.pos = [this.player.pos.x, this.player.pos.z];
     this.data.yaw = this.player.yaw;
-    Store.save(this.data);
+    if (this.mp) this.mpCheckpoint = structuredClone(this.data);
+    else Store.save(this.data);
     if (notify) this.toast("saved");
   }
 
@@ -882,13 +1018,11 @@ export class Chapter2 {
       case "drawer": return note(d.secrets, "sc_blueprint", "blueprint", "blueprintText");
       case "mgmt_log": return doc("ev_log", "ev_log_d");
       case "tape": {
-        this.sound.audio.tape();
-        this.after(0.6, () => this.sound.audio.voice(this.t("tapeText")));
         return note(d.clues, "kc_tape", "tape", "tapeText");
       }
       case "van": return doc("ev_van", "ev_van_d");
       case "sc_symbol": return note(d.secrets, "sc_symbol", "symbol", "symbolText");
-      case "sc_recording": this.sound.audio.tape(); return note(d.secrets, "sc_recording", "recording", "recordingText");
+      case "sc_recording": return note(d.secrets, "sc_recording", "recording", "recordingText");
       case "kc_photo": return note(d.clues, "kc_photo", "photo", "photoText");
       case "kc_drawing": return note(d.clues, "kc_drawing", "drawing", "drawingText");
       case "kc_letter": return note(d.clues, "kc_letter", "letter", "letterText");
@@ -1222,8 +1356,6 @@ export class Chapter2 {
     if (result === "simp") return this.finish("simp");
     this.mode = "CINE";
     if (result === "continue") {
-      this.sound.audio.tape();
-      this.sound.audio.voice(this.t("tapeText"));
       return cine.confrontTape(this);
     }
     this.clearCine();
@@ -1364,6 +1496,7 @@ export class Chapter2 {
     const mode = this.mode;
     this.ui.mobileControls.setVisible(this.settings.mobileControls.enabled && (mode === "PLAY" || mode === "HIDE"));
     this.ui.tick(dt);
+    this.coopUpdate(dt);
     this.skipBtn.classList.toggle("hidden", mode !== "CINE" || (this.cine?.duration ?? 0) < 2);
     if (mode === "PAUSE" || mode === "MODAL" || mode === "LOADING") return;
     this.time += dt;

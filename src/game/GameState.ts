@@ -89,7 +89,7 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  language: "en", questHints: true,
+  language: "vi", questHints: true,
   quality: "medium", resolution: "1080p", master: 0.8, music: 0.6, sfx: 0.8,
   sensitivity: 1, fov: 72, brightness: 1, reduceFx: false, uiScale: 1,
   mobileControls: defaultTouchControls,

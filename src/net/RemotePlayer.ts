@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { CharacterTemplate, instantiate } from "../character/CharacterAsset";
 import { CharacterAnimator } from "../character/CharacterAnimator";
-import { NetPlayer, SLOT_BADGES, SLOT_COLORS, ZoneName } from "./protocol";
+import { NetPlayer, SLOT_BADGES, SLOT_COLORS } from "./protocol";
 
 /** remote players are drawn this far in the past, so there are always two samples to blend */
 const DELAY = 130;
@@ -83,7 +83,7 @@ export class RemotePlayer {
     while (this.buf.length > 30) this.buf.shift();
   }
 
-  update(dt: number, now: number, camera: THREE.Camera, zone: ZoneName) {
+  update(dt: number, now: number, camera: THREE.Camera, zone: NetPlayer["zone"]) {
     const p = this.latest;
     if (!p || !this.buf.length) return;
     const at = now - DELAY;

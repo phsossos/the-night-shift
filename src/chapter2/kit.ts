@@ -80,7 +80,9 @@ export function addMaterials() {
 }
 
 // ---------------- CC0 models (Poly Haven, see ASSET_CREDITS.md) ----------------
-const urls = import.meta.glob("./models/*.glb", { query: "?url", import: "default", eager: true }) as Record<string, string>;
+const urls: Record<string, string> = Object.fromEntries(
+  ["Camera_01", "baseball_bat", "cardboard_box_01", "covered_car", "dining_chair_02", "dining_table", "drawer_cabinet", "korean_fire_extinguisher_01", "metal_office_desk", "modern_arm_chair_01", "modern_coffee_table_01", "painted_wooden_bench", "pipe_wrench", "potted_plant_01", "potted_plant_02", "security_camera_01", "sofa_03", "street_lamp_01", "television_02", "vintage_suitcase"].map((n) => [`./models/${n}.glb`, `/models/${n}.glb`]),
+);
 export const models = new Map<string, THREE.Group>();
 
 export async function loadModels(progress: (p: number) => void) {

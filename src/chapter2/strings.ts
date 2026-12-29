@@ -187,7 +187,7 @@ export const S = {
   e_true_d: ["Under the hospital there is another hospital.", "Bên dưới bệnh viện còn một bệnh viện nữa."],
   unknown: ["??? — Undiscovered", "??? — Chưa khám phá"],
   tbc: ["THE LAST SHIFT — TO BE CONTINUED", "CA TRỰC CUỐI CÙNG — CÒN TIẾP"],
-  replay: ["Replay Chapter 2", "Chơi lại Chương 2"], skip: ["Skip", "Bỏ qua"],
+  replay: ["Replay Chapter 2", "Chơi lại Chương 2"], skip: ["Skip", "Bỏ qua"], coopStart: ["Co-op: your whole team is now in Chapter 2. [Enter] to chat.", "Chơi chung: cả đội đã sang Chương 2. Nhấn [Enter] để trò chuyện."],
   n1: ["Sirens. Real ones, getting closer.", "Tiếng còi. Còi thật, mỗi lúc một gần."],
   n2: ["OFFICER: Ma'am — are you hurt? Is that the camera?", "CÔNG AN: Cô ơi — cô bị thương không? Máy ảnh đó à?"],
   n3: ["YOU: Seventh floor, twelfth floor, the pump room. It's all on here.", "BẠN: Tầng bảy, tầng mười hai, phòng bơm. Trong này có hết."],

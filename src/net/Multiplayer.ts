@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { Client, type Room } from "@colyseus/sdk";
+import { HttpRoom } from "./transport";
 import { CharacterTemplate, loadCharacter } from "../character/CharacterAsset";
 import { RemotePlayer } from "./RemotePlayer";
 import {
-  DOOR_STATES, ENTITY_AI_STATES, ENTITY_SYNC_HZ, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ,
+  DOOR_STATES, ENTITY_AI_STATES, ENTITY_SYNC_HZ, MAX_PLAYERS, NetPlayer, PlayerUpdate, SEND_HZ,
   SharedWorldState, EntityEvent, EntityEventName, EntitySnapshot, ZoneName, WORLD_SYNC_HZ,
   ChatMessage, MAX_CHAT_MESSAGE_LENGTH, emptyEntitySnapshot, emptySharedWorld,
+  Ch2Shared, emptyCh2Shared, mergeCh2Shared,
 } from "./protocol";
 import type { JoinSpawn } from "./protocol";
 
@@ -83,7 +84,14 @@ export class Multiplayer {
   onEntitySpawningDisabled: (disabled: boolean) => void = () => {};
   onChatHistory: (messages: ChatMessage[]) => void = () => {};
   onChatMessage: (message: ChatMessage) => void = () => {};
-  private room: Room | null = null;
+  /** somebody in the room finished Chapter 1 the good way */
+  onChapterAdvance: () => void = () => {};
+  onCh2State: (state: Ch2Shared) => void = () => {};
+  ch2State = emptyCh2Shared();
+  private ch2Sent = emptyCh2Shared();
+  /** hide team mates so a cutscene only ever shows one character */
+  cinematic = false;
+  private room: HttpRoom | null = null;
   private entityOwner = "";
   private entityState = emptyEntitySnapshot();
   entitySpawningDisabled = false;
@@ -99,6 +107,9 @@ export class Multiplayer {
   get active() {
     return !!this.room;
   }
+  get chapter(): 1 | 2 {
+    return this.room?.chapter ?? 1;
+  }
   get sessionId() {
     return this.room?.sessionId ?? "";
   }
@@ -113,8 +124,8 @@ export class Multiplayer {
   }
   get teamPlayers(): Array<{ id: string; player: NetPlayer }> {
     const out: Array<{ id: string; player: NetPlayer }> = [];
-    (this.room?.state as any)?.players?.forEach((p: any, id: string) => {
-      out.push({ id, player: (typeof p.toJSON === "function" ? p.toJSON() : p) as NetPlayer });
+    this.room?.state.players.forEach((p, id) => {
+      out.push({ id, player: p.toJSON() });
     });
     return out;
   }
@@ -131,25 +142,28 @@ export class Multiplayer {
   }
 
   /** Resolves with the room spawn selected by the server (anchored to the first player). */
-  async join(url: string, name: string, code: string): Promise<JoinSpawn> {
+  async join(name: string, code: string): Promise<JoinSpawn> {
     this.leave();
     const attempt = ++this.attempt;
     this.sharedWorld = emptySharedWorld();
     this.sentSharedWorld = emptySharedWorld();
+    this.ch2State = emptyCh2Shared();
+    this.ch2Sent = emptyCh2Shared();
     this.entityOwner = "";
     this.entityState = emptyEntitySnapshot();
     this.entitySpawningDisabled = false;
     this.entitySendAt = 0;
     this.template = await loadCharacter();
-    const room = await new Client(url.trim()).joinOrCreate(ROOM_NAME, { name, code });
-    // Configure retries immediately, not after waiting for the first schema patch.
-    room.reconnection.enabled = true;
-    room.reconnection.maxRetries = 15;
-    room.reconnection.minDelay = 150;
-    room.reconnection.maxDelay = 1800;
-    room.reconnection.minUptime = 0;
-
+    const room = await HttpRoom.join(name, code.trim() || "night");
     // Attach message listeners immediately: the room snapshot can arrive before its first state patch.
+    room.onMessage("chapter:advance", () => this.onChapterAdvance());
+    room.onMessage("ch2:state", (raw: unknown) => {
+      const next = emptyCh2Shared();
+      mergeCh2Shared(next, raw);
+      this.ch2State = next;
+      mergeCh2Shared(this.ch2Sent, next);
+      this.onCh2State(next);
+    });
     room.onMessage("world:state", (raw: unknown) => {
       const next = cleanSharedWorld(raw);
       this.sharedWorld = next;
@@ -203,42 +217,20 @@ export class Multiplayer {
     room.send("entity:request");
     room.send("chat:request");
 
-    try {
-      await new Promise<void>((resolve, reject) => {
-        let done = false;
-        const timer = setTimeout(() => {
-          if (done) return;
-          done = true;
-          reject(new Error("The server did not send the room state."));
-        }, 10000);
-        const finish = () => {
-          if (done || !(room.state as any)?.players?.get(room.sessionId)) return;
-          done = true;
-          clearTimeout(timer);
-          resolve();
-        };
-        room.onStateChange(finish);
-        finish();
-      });
-    } catch (error) {
-      void room.leave();
-      throw error;
-    }
-
     if (attempt !== this.attempt) {
-      void room.leave();
+      room.leave();
       throw new Error("cancelled");
     }
 
     this.room = room;
-    const ownPlayer = (room.state as any).players.get(room.sessionId) as NetPlayer;
+    const ownPlayer = room.state.players.get(room.sessionId);
     if (!ownPlayer) {
       this.room = null;
-      void room.leave();
+      room.leave();
       throw new Error("The server did not assign a player spawn.");
     }
     this.slot = ownPlayer.slot;
-    room.onStateChange((s: any) => this.sync(s));
+    room.onStateChange(() => this.sync(room.state));
     room.onLeave(() => {
       if (this.room !== room) return;
       this.room = null;
@@ -250,7 +242,7 @@ export class Multiplayer {
       this.onLost();
     });
     this.sync(room.state);
-    return { x: ownPlayer.x, z: ownPlayer.z, yaw: ownPlayer.yaw, pitch: ownPlayer.pitch, zone: ownPlayer.zone };
+    return { x: ownPlayer.x, z: ownPlayer.z, yaw: ownPlayer.yaw, pitch: ownPlayer.pitch, zone: ownPlayer.zone as ZoneName };
   }
 
   publishEntityState(snapshot: EntitySnapshot) {
@@ -315,7 +307,7 @@ export class Multiplayer {
       }
   }
 
-  update(dt: number, camera: THREE.Camera, zone: "surface" | "basement" | "sewer", local: () => PlayerUpdate, shared?: () => SharedWorldState) {
+  update(dt: number, camera: THREE.Camera, zone: PlayerUpdate["zone"], local: () => PlayerUpdate, shared?: () => SharedWorldState) {
     if (!this.room) return;
     this.sendClock += dt;
     if (this.sendClock >= 1 / SEND_HZ) {
@@ -330,7 +322,54 @@ export class Multiplayer {
       }
     }
     const now = performance.now();
-    for (const r of this.remotes.values()) r.update(dt, now, camera, zone);
+    for (const r of this.remotes.values()) {
+      r.update(dt, now, camera, zone);
+      if (this.cinematic) {
+        r.root.visible = false;
+        r.light.intensity = 0;
+      }
+    }
+  }
+
+  /** push shared progress now instead of waiting for the next tick */
+  publishWorld(snapshot: SharedWorldState) {
+    this.sendWorldDelta(snapshot);
+  }
+
+  advanceChapter() {
+    this.room?.send("chapter:advance");
+  }
+
+  requestCh2() {
+    this.room?.send("ch2:request");
+  }
+
+  /** Send whatever Chapter 2 progress the room has not heard from us yet. */
+  publishCh2(local: Ch2Shared) {
+    if (!this.room) return;
+    const before = JSON.parse(JSON.stringify(this.ch2Sent)) as Ch2Shared;
+    if (!mergeCh2Shared(this.ch2Sent, local)) return;
+    const fresh = (list: string[], old: string[]) => list.filter((x) => !old.includes(x));
+    this.room.send("ch2:patch", {
+      flags: Object.fromEntries(Object.keys(this.ch2Sent.flags).filter((k) => !before.flags[k]).map((k) => [k, true])),
+      inv: fresh(this.ch2Sent.inv, before.inv),
+      evidence: fresh(this.ch2Sent.evidence, before.evidence),
+      clues: fresh(this.ch2Sent.clues, before.clues),
+      secrets: fresh(this.ch2Sent.secrets, before.secrets),
+      doors: Object.fromEntries(Object.entries(this.ch2Sent.doors).filter(([k, v]) => before.doors[k] !== v)),
+    });
+  }
+
+  /** Release the renderer's objects while keeping the connection, so the room survives a chapter change. */
+  detach() {
+    this.template = null;
+    this.clear();
+    this.group.removeFromParent();
+  }
+
+  async attach() {
+    this.template = await loadCharacter();
+    for (const l of this.lights) l.visible = true;
   }
 
   private sendWorldDelta(snapshot: SharedWorldState) {
@@ -397,6 +436,6 @@ export class Multiplayer {
     this.entitySpawningDisabled = false;
     if (wasDisabled) this.onEntitySpawningDisabled(false);
     this.entitySendAt = 0;
-    void room?.leave();
+    room?.leave();
   }
 }

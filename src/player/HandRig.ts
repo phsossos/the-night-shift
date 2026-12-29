@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import rightUrl from "../assets/right.glb?url";
-import leftUrl from "../assets/left.glb?url";
+const rightUrl = "/assets/right.glb";
+const leftUrl = "/assets/left.glb";
 import { canvasTex } from "../world/Materials";
 import { Flashlight } from "./Flashlight";
 import { HandPose, poseFor, idlePose, ACTIONS } from "./HandAnimations";

@@ -1,4 +1,4 @@
-import type { TouchControlId, TouchControlsSettings } from "../game/GameState";
+import type { Language, TouchControlId, TouchControlsSettings } from "../game/GameState";
 
 export type TouchAction = "interact" | "flashlight" | "jump" | "inventory" | "reload" | "pause" | "camera" | "shutter";
 
@@ -18,6 +18,20 @@ const LABELS: Record<Exclude<TouchControlId, "move">, string> = {
   camera: "CAM",
   shutter: "SNAP/HIT",
   block: "BLOCK",
+};
+
+const LABELS_VI: Record<Exclude<TouchControlId, "move">, string> = {
+  interact: "DÙNG",
+  flashlight: "ĐÈN",
+  crouch: "CÚI",
+  sprint: "CHẠY",
+  jump: "NHẢY",
+  inventory: "TÚI",
+  reload: "THAY PIN",
+  pause: "Ⅱ",
+  camera: "M.ẢNH",
+  shutter: "CHỤP/ĐÁNH",
+  block: "ĐỠ",
 };
 
 /** Touch overlay: left virtual stick, right drag-to-look area and configurable action buttons. */
@@ -73,6 +87,21 @@ export class MobileControls {
     this.applyConfig();
   }
 
+  private language: Language = "en";
+
+  private label(id: Exclude<TouchControlId, "move">) {
+    return this.language === "vi" ? LABELS_VI[id] : LABELS[id];
+  }
+
+  setLanguage(language: Language) {
+    this.language = language;
+    for (const [id, b] of this.buttons) {
+      const text = this.label(id as Exclude<TouchControlId, "move">);
+      b.textContent = id === "sprint" && this.autoRunActive ? (language === "vi" ? "DỪNG" : "STOP") : text;
+      b.setAttribute("aria-label", text);
+    }
+  }
+
   setChapter2(on: boolean) {
     for (const id of CHAPTER2_ONLY) this.buttons.get(id)!.hidden = !on;
     for (const id of CHAPTER1_ONLY) this.buttons.get(id)!.hidden = on;
@@ -101,7 +130,7 @@ export class MobileControls {
     this.autoRunActive = active;
     const button = this.buttons.get("sprint");
     if (button) {
-      button.textContent = active ? "STOP" : LABELS.sprint;
+      button.textContent = active ? (this.language === "vi" ? "DỪNG" : "STOP") : this.label("sprint");
       button.classList.toggle("active", active);
     }
     this.onAutoRun(active);

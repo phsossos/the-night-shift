@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import tileUrl from "../assets/tile.jpg?inline";
-import floorUrl from "../assets/floor.jpg?inline";
-import concreteUrl from "../assets/concrete.jpg?inline";
-import plasterUrl from "../assets/plaster.jpg?inline";
-import metalUrl from "../assets/metal.jpg?inline";
-import skinUrl from "../assets/skin.jpg?inline";
+const tileUrl = "/assets/tile.jpg";
+const floorUrl = "/assets/floor.jpg";
+const concreteUrl = "/assets/concrete.jpg";
+const plasterUrl = "/assets/plaster.jpg";
+const metalUrl = "/assets/metal.jpg";
+const skinUrl = "/assets/skin.jpg";
 
 export type MatName =
   | "tile" | "tileGreen" | "floor" | "concrete" | "concreteDark" | "plaster" | "metal" | "metalDark" | "rust"
