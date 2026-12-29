@@ -77,6 +77,8 @@ export class HorrorDirector {
       if (p.x > 88 && p.x < 96 && p.z > -4 && !f.at_security) this.mark("at_security");
       if (p.x > 138.5 && !f.at_reactor) this.mark("at_reactor");
     }
+    // Keep story progress/collapse logic above, but skip all regular entity encounters in test mode.
+    if (g.entitySpawningDisabled) return;
     if (this.cooldown > 0) return;
 
     if (zone === "surface") {
@@ -107,7 +109,7 @@ export class HorrorDirector {
   /** Keeps the entity in play once the story has released it. */
   private hunts(dt: number) {
     const g = this.game, f = this.f, p = g.player.pos;
-    if (g.ai.state !== "DORMANT") return;
+    if (g.entitySpawningDisabled || g.ai.state !== "DORMANT") return;
     this.huntT += dt;
     if (g.data.zone === "basement" && f.route_released && this.huntT > 4 && g.mode === "PLAYING") {
       const route: [number, number][] = [[84, -6], [100, -6], [114, -6], [127, -6], [116, -12], [106, -11], [96, -11], [86, -11], [109, 0], [124, 0]];
@@ -248,6 +250,7 @@ export class HorrorDirector {
 
   private startChase() {
     const g = this.game, f = this.f;
+    if (g.entitySpawningDisabled) return;
     this.mark("sc_chase");
     this.chaseActive = true;
     this.calmT = 0;

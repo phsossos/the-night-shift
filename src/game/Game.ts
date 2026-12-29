@@ -92,6 +92,7 @@ export class Game implements Host {
   private mpWorldReady = false;
   world!: World;
   ai = new EntityAI();
+  entitySpawningDisabled = false;
   director: HorrorDirector;
   missions: MissionManager;
   cine: Timeline | null = null;
@@ -195,6 +196,20 @@ export class Game implements Host {
       this.ui.toast(status === "reconnecting" ? "Connection interrupted — reconnecting…" : "Connection restored.");
     };
     this.mp.onEntityOwner = () => this.refreshEntityAuthority();
+    this.mp.onEntitySpawningDisabled = (disabled) => this.applyEntitySpawningDisabled(disabled);
+    this.mp.onChatHistory = (messages) => {
+      this.ui.clearChat();
+      for (const message of messages) this.ui.appendChatMessage(message);
+    };
+    this.mp.onChatMessage = (message) => this.ui.appendChatMessage(message);
+    this.ui.onChatSend = (text) => this.mp.sendChat(text);
+    this.ui.onChatOpen = () => {
+      this.player.keys.clear();
+      this.unlock();
+    };
+    this.ui.onChatClose = () => {
+      if (this.mode === "PLAYING" || this.mode === "HIDING") this.lock();
+    };
     this.mp.onEntityState = (state) => {
       if (this.mp.active && !this.mp.entityAuthority)
         this.ai.applySnapshot(state, 1 / ENTITY_SYNC_HZ, performance.now() / 1000, this.camera.position);
@@ -437,7 +452,7 @@ export class Game implements Host {
       if (e.pointerType === "touch" && this.cine && this.data.flags.__intro) this.cine.skip();
     }, { signal });
     document.addEventListener("pointerlockchange", () => {
-      if (!this.isTouchDevice() && !document.pointerLockElement && !this.debug && (this.mode === "PLAYING" || this.mode === "HIDING")) this.pause();
+      if (!this.isTouchDevice() && !document.pointerLockElement && !this.debug && !this.ui.isChatOpen && (this.mode === "PLAYING" || this.mode === "HIDING")) this.pause();
     }, { signal });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && (this.mode === "PLAYING" || this.mode === "HIDING")) this.pause();
@@ -469,6 +484,13 @@ export class Game implements Host {
 
   private keydown(e: KeyboardEvent) {
     const c = e.code;
+    if (this.mp.active && c === "Enter" && ["PLAYING", "HIDING", "PAUSED"].includes(this.mode)) {
+      e.preventDefault();
+      this.player.keys.clear();
+      if (this.ui.isChatOpen) this.ui.closeChat();
+      else this.ui.openChat();
+      return;
+    }
     if (["Tab", "Space"].includes(c) || (e.ctrlKey && this.mode === "PLAYING")) e.preventDefault();
     if (e.repeat) return;
     if (this.mode === "PLAYING" || this.mode === "HIDING") this.player.keys.add(c);
@@ -501,6 +523,8 @@ export class Game implements Host {
   // ---------------- menus ----------------
   showMenu() {
     this.mpWorldReady = false;
+    this.ui.setChatAvailable(false);
+    this.ui.clearChat();
     this.mp.leave();
     this.mpCheckpoint = null;
     this.unlock();
@@ -534,6 +558,8 @@ export class Game implements Host {
   }
 
   private openSettings(back: () => void) {
+    // Closing team chat prevents its overlay from intercepting settings controls.
+    this.ui.closeChat(false);
     this.ui.settings(
       this.settings,
       () => this.applySettings(),
@@ -541,6 +567,11 @@ export class Game implements Host {
       () => SaveManager.resetAll(),
       () => this.openTouchEditor(() => this.openSettings(back)),
       () => this.openSettings(back),
+      {
+        disabled: this.entitySpawningDisabled,
+        canControl: !this.mp.active || this.mp.entityAuthority,
+        onToggle: (disabled) => this.setEntitySpawningDisabled(disabled),
+      },
     );
   }
 
@@ -575,7 +606,10 @@ export class Game implements Host {
   async joinMultiplayer(url: string, name: string, code: string) {
     this.audio.init();
     this.mpWorldReady = false;
+    this.ui.clearChat();
     const spawn = await this.mp.join(url, name, code);
+    this.applyEntitySpawningDisabled(this.mp.entitySpawningDisabled);
+    this.ui.setChatAvailable(true);
     const data = newGameData();
     data.pos = [spawn.x, spawn.z];
     data.zone = spawn.zone;
@@ -1205,7 +1239,32 @@ export class Game implements Host {
     this.player.applyCamera(this.camera, 0, true);
   }
 
+  setEntitySpawningDisabled(disabled: boolean) {
+    if (this.mp.active) {
+      if (!this.mp.setEntitySpawningDisabled(disabled)) this.ui.toast("Only the room host can change this setting.");
+      return;
+    }
+    this.applyEntitySpawningDisabled(disabled);
+  }
+
+  private applyEntitySpawningDisabled(disabled: boolean) {
+    if (this.entitySpawningDisabled === disabled) return;
+    this.entitySpawningDisabled = disabled;
+    if (disabled) {
+      this.ai.despawn();
+      this.ai.model.root.visible = false;
+      this.director.chaseActive = false;
+      this.director.running = null;
+    }
+    this.ui.toast(disabled ? "Regular entity spawning disabled." : "Regular entity spawning enabled.");
+  }
+
   spawnEntity(x: number, z: number, patrol: [number, number][]) {
+    if (this.entitySpawningDisabled) {
+      this.ai.despawn();
+      this.ai.model.root.visible = false;
+      return;
+    }
     const zone = this.data.zone;
     const doors = Object.values(this.world.doors).filter((d) => d.zone === zone);
     this.entityZone = zone;
@@ -1349,8 +1408,8 @@ export class Game implements Host {
       this.menuT += dt;
       this.camera.position.set(101.5 + Math.sin(this.menuT * 0.06) * 1.5, 1.6 + Math.sin(this.menuT * 0.11) * 0.08, -5.6);
       this.camera.lookAt(114, 1.35 + Math.sin(this.menuT * 0.09) * 0.2, -6.3);
-      if (this.ai.state === "DORMANT") this.ai.script(112.5, -6, -Math.PI / 2);
-      this.ai.model.root.visible = Math.sin(this.menuT * 0.23) > -0.2;
+      if (this.ai.state === "DORMANT" && !this.entitySpawningDisabled) this.ai.script(112.5, -6, -Math.PI / 2);
+      this.ai.model.root.visible = !this.entitySpawningDisabled && Math.sin(this.menuT * 0.23) > -0.2;
       this.flashlight.on = true;
     } else if (this.cine) {
       const c = this.cine;

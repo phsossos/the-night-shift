@@ -5,7 +5,7 @@ import { ITEMS } from "../src/story/Items.ts";
 import {
   ACTION_NAMES, DOOR_STATES, MAX_PLAYERS, PORT, ROOM_NAME, SPAWNS, ZONE_NAMES,
   emptySharedWorld, emptyEntitySnapshot, ENTITY_AI_STATES,
-  type DoorState, type PlayerUpdate, type SharedWorldState, type EntitySnapshot,
+  type DoorState, type PlayerUpdate, type SharedWorldState, type EntitySnapshot, type ChatMessage, MAX_CHAT_MESSAGE_LENGTH,
 } from "../src/net/protocol.ts";
 
 const Player = schema({
@@ -39,6 +39,9 @@ class ShiftRoom extends Room {
   /** One elected client simulates the room's single shared entity. */
   private entityOwner = "";
   private entityState: EntitySnapshot = emptyEntitySnapshot();
+  private entitySpawningDisabled = false;
+  private chatHistory: ChatMessage[] = [];
+  private chatLastSent = new Map<string, number>();
 
   onCreate() {
     this.onMessage("update", (client: Client, m: Partial<PlayerUpdate>) => {
@@ -57,6 +60,25 @@ class ShiftRoom extends Room {
       p.flashlight = m.flashlight === true;
       p.downed = m.downed === true;
       p.hidden = m.hidden === true;
+    });
+
+    this.onMessage("chat:request", (client: Client) => {
+      if (this.state.players.has(client.sessionId)) client.send("chat:history", this.chatHistory.slice(-40));
+    });
+
+    this.onMessage("chat:send", (client: Client, raw: { text?: unknown }) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player || !raw || typeof raw.text !== "string") return;
+      const now = Date.now();
+      const previous = this.chatLastSent.get(client.sessionId) ?? 0;
+      if (now - previous < 650) return;
+      const text = raw.text.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+      if (!text) return;
+      this.chatLastSent.set(client.sessionId, now);
+      const message: ChatMessage = { senderId: client.sessionId, name: player.name, text, at: now };
+      this.chatHistory.push(message);
+      if (this.chatHistory.length > 40) this.chatHistory.shift();
+      this.broadcast("chat:message", message);
     });
 
     this.onMessage("world:request", (client: Client) => {
@@ -106,6 +128,18 @@ class ShiftRoom extends Room {
       if (!this.state.players.has(client.sessionId)) return;
       client.send("entity:owner", this.entityOwner);
       client.send("entity:state", { ...this.entityState });
+      client.send("entity:spawn-setting", this.entitySpawningDisabled);
+    });
+
+    // Only the elected AI authority may change this room-wide test switch.
+    this.onMessage("entity:spawn-setting", (client: Client, raw: unknown) => {
+      if (client.sessionId !== this.entityOwner || typeof raw !== "boolean") return;
+      this.entitySpawningDisabled = raw;
+      if (raw) {
+        this.entityState = { ...this.entityState, state: "DORMANT", targetId: "", seesPlayer: false, speed: 0 };
+        this.broadcast("entity:state", { ...this.entityState });
+      }
+      this.broadcast("entity:spawn-setting", this.entitySpawningDisabled);
     });
 
     this.onMessage("entity:state", (client: Client, raw: Partial<EntitySnapshot>) => {
@@ -198,6 +232,8 @@ class ShiftRoom extends Room {
     client.send("world:state", copyShared(this.sharedWorld));
     client.send("entity:owner", this.entityOwner);
     client.send("entity:state", { ...this.entityState });
+    client.send("entity:spawn-setting", this.entitySpawningDisabled);
+    client.send("chat:history", this.chatHistory.slice(-40));
   }
 
   /** Hold the seat briefly so the SDK can reconnect automatically after a network drop. */
@@ -219,11 +255,14 @@ class ShiftRoom extends Room {
     client.send("world:state", copyShared(this.sharedWorld));
     client.send("entity:owner", this.entityOwner);
     client.send("entity:state", { ...this.entityState });
+    client.send("entity:spawn-setting", this.entitySpawningDisabled);
+    client.send("chat:history", this.chatHistory.slice(-40));
   }
 
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.joinOrder = this.joinOrder.filter((id) => id !== client.sessionId);
+    this.chatLastSent.delete(client.sessionId);
     this.chooseEntityOwner();
   }
 }

@@ -4,7 +4,8 @@ import { CharacterTemplate, loadCharacter } from "../character/CharacterAsset";
 import { RemotePlayer } from "./RemotePlayer";
 import {
   DOOR_STATES, ENTITY_AI_STATES, ENTITY_SYNC_HZ, MAX_PLAYERS, NetPlayer, PlayerUpdate, ROOM_NAME, SEND_HZ,
-  SharedWorldState, EntityEvent, EntityEventName, EntitySnapshot, ZoneName, WORLD_SYNC_HZ, emptyEntitySnapshot, emptySharedWorld,
+  SharedWorldState, EntityEvent, EntityEventName, EntitySnapshot, ZoneName, WORLD_SYNC_HZ,
+  ChatMessage, MAX_CHAT_MESSAGE_LENGTH, emptyEntitySnapshot, emptySharedWorld,
 } from "./protocol";
 import type { JoinSpawn } from "./protocol";
 
@@ -56,6 +57,18 @@ function cleanEntitySnapshot(raw: any): EntitySnapshot {
 
 const cloneEntitySnapshot = (s: EntitySnapshot): EntitySnapshot => ({ ...s });
 
+function cleanChatMessage(raw: any): ChatMessage | null {
+  if (!raw || typeof raw !== "object" || typeof raw.text !== "string") return null;
+      const text = raw.text.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+  if (!text) return null;
+  return {
+    senderId: typeof raw.senderId === "string" ? raw.senderId.slice(0, 64) : "",
+    name: typeof raw.name === "string" ? raw.name.replace(/[\x00-\x1f<>]/g, "").trim().slice(0, 16) || "Player" : "Player",
+    text,
+    at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : Date.now(),
+  };
+}
+
 export class Multiplayer {
   readonly group = new THREE.Group();
   readonly remotes = new Map<string, RemotePlayer>();
@@ -67,9 +80,13 @@ export class Multiplayer {
   onEntityState: (state: EntitySnapshot) => void = () => {};
   onEntityEvent: (event: EntityEvent & { x?: number; z?: number }) => void = () => {};
   onEntityNoise: (noise: { playerId: string; x: number; z: number; zone: ZoneName; radius: number }) => void = () => {};
+  onEntitySpawningDisabled: (disabled: boolean) => void = () => {};
+  onChatHistory: (messages: ChatMessage[]) => void = () => {};
+  onChatMessage: (message: ChatMessage) => void = () => {};
   private room: Room | null = null;
   private entityOwner = "";
   private entityState = emptyEntitySnapshot();
+  entitySpawningDisabled = false;
   private entitySendAt = 0;
   private template: CharacterTemplate | null = null;
   private lights: THREE.SpotLight[] = [];
@@ -121,6 +138,7 @@ export class Multiplayer {
     this.sentSharedWorld = emptySharedWorld();
     this.entityOwner = "";
     this.entityState = emptyEntitySnapshot();
+    this.entitySpawningDisabled = false;
     this.entitySendAt = 0;
     this.template = await loadCharacter();
     const room = await new Client(url.trim()).joinOrCreate(ROOM_NAME, { name, code });
@@ -141,6 +159,20 @@ export class Multiplayer {
     room.onMessage("entity:owner", (raw: unknown) => {
       this.entityOwner = typeof raw === "string" ? raw : "";
       this.onEntityOwner(this.entityOwner);
+    });
+    room.onMessage("entity:spawn-setting", (raw: unknown) => {
+      const disabled = raw === true;
+      if (disabled === this.entitySpawningDisabled) return;
+      this.entitySpawningDisabled = disabled;
+      this.onEntitySpawningDisabled(disabled);
+    });
+    room.onMessage("chat:history", (raw: unknown) => {
+      const messages = Array.isArray(raw) ? raw.map(cleanChatMessage).filter((m): m is ChatMessage => !!m).slice(-40) : [];
+      this.onChatHistory(messages);
+    });
+    room.onMessage("chat:message", (raw: unknown) => {
+      const message = cleanChatMessage(raw);
+      if (message) this.onChatMessage(message);
     });
     room.onMessage("entity:state", (raw: unknown) => {
       this.entityState = cleanEntitySnapshot(raw);
@@ -169,6 +201,7 @@ export class Multiplayer {
     });
     room.send("world:request");
     room.send("entity:request");
+    room.send("chat:request");
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -210,6 +243,9 @@ export class Multiplayer {
       if (this.room !== room) return;
       this.room = null;
       this.entityOwner = "";
+      const wasDisabled = this.entitySpawningDisabled;
+      this.entitySpawningDisabled = false;
+      if (wasDisabled) this.onEntitySpawningDisabled(false);
       this.clear();
       this.onLost();
     });
@@ -223,6 +259,23 @@ export class Multiplayer {
     if (now - this.entitySendAt < 1000 / ENTITY_SYNC_HZ) return;
     this.entitySendAt = now;
     this.room.send("entity:state", snapshot);
+  }
+
+  setEntitySpawningDisabled(disabled: boolean) {
+    if (!this.room || !this.entityAuthority) return false;
+    const next = disabled === true;
+    if (next !== this.entitySpawningDisabled) {
+      this.entitySpawningDisabled = next;
+      this.onEntitySpawningDisabled(next);
+    }
+    this.room.send("entity:spawn-setting", next);
+    return true;
+  }
+
+  sendChat(raw: string) {
+    if (!this.room) return;
+    const text = raw.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+    if (text) this.room.send("chat:send", { text });
   }
 
   sendEntityEvent(event: EntityEventName, targetId: string, details?: { x: number; z: number }) {
@@ -340,6 +393,9 @@ export class Multiplayer {
     this.sentSharedWorld = emptySharedWorld();
     this.entityOwner = "";
     this.entityState = emptyEntitySnapshot();
+    const wasDisabled = this.entitySpawningDisabled;
+    this.entitySpawningDisabled = false;
+    if (wasDisabled) this.onEntitySpawningDisabled(false);
     this.entitySendAt = 0;
     void room?.leave();
   }
