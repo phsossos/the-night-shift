@@ -1,40 +1,23 @@
-THE LAST SHIFT V7.6.2 – LATE JOIN SPAWN FIX
+THE LAST SHIFT — Vietnamese Tape Audio Patch
 
-Patch này sửa lỗi người vào phòng muộn bị đưa về spawn mặc định.
+Cài đặt:
+1. Giải nén ZIP vào thư mục gốc repository đã clone.
+2. Mở terminal tại thư mục đó.
+3. Chạy: git apply --check TLS-Vietnamese-Tape-Audio.patch
+4. Nếu không có lỗi, chạy: git apply TLS-Vietnamese-Tape-Audio.patch
+5. Chạy: npm ci
+6. Chạy: npm run build
+7. Mở game, chọn Settings → Language → Tiếng Việt và thử tape1, tape2.
+8. Chuyển lại English và xác nhận lời đọc gốc vẫn còn.
+9. Dùng GitHub Desktop để commit và push.
 
-CÁCH ÁP DỤNG:
-1. Giải nén ZIP này.
-2. Copy các thư mục server, src và tests vào thư mục gốc repository
-   the-night-shift trên máy tính. Cho phép ghi đè file khi Windows hỏi.
-3. Không xóa thư mục .git và không đặt nguyên thư mục patch lồng bên trong repo.
-4. Mở GitHub Desktop. Kiểm tra danh sách Changes phải có 5 file:
-   - server/index.ts
-   - src/net/Multiplayer.ts
-   - src/net/protocol.ts
-   - src/game/Game.ts
-   - tests/multiplayer.cjs
-5. Commit: Fix multiplayer late join spawn
-6. Push origin.
+Phạm vi:
+- Chỉ sửa lời đọc và phụ đề của hai cuộn ghi âm Chapter 1.
+- Khi chọn Tiếng Việt, game truyền bản dịch vào SpeechSynthesisUtterance và đặt lang vi-VN.
+- Khi chọn English, giữ lời đọc tiếng Anh.
 
-SAU KHI PUSH:
-- Render: chờ service the-last-shift-multiplayer deploy xong và hiện Live.
-- Netlify đang dùng kéo-thả thủ công: phải build frontend mới từ SOURCE rồi
-  kéo thư mục dist mới lên Netlify. Patch ZIP này không phải dist.
-
-CẤU HÌNH BUILD FRONTEND (Node.js 22.18+):
-  npm ci --include=dev
-  npm run build
-
-KIỂM THỬ CO-OP:
-- Player 1 vào trước, di chuyển xuống basement.
-- Player 2/3 vào cùng room code sau đó.
-- Người vào sau phải được đặt tại tọa độ, zone và hướng nhìn mà server đang
-  lưu cho người vào đầu tiên.
-
-LƯU Ý:
-- Spawn được gửi từ schema Player của server; client không tự tính lại theo slot.
-- Khi người đầu tiên rời phòng hoàn toàn, người cũ nhất còn trong phòng trở
-  thành mốc spawn. Khi người đó rớt mạng nhưng còn trong thời gian giữ chỗ,
-  server vẫn giữ vị trí của họ làm mốc.
-- Đây là bản vá source; build/deploy thực tế vẫn cần xác nhận trên Render và
-  Netlify sau khi bạn cập nhật.
+Giới hạn:
+- Giọng vi-VN phụ thuộc voice tiếng Việt được cài trên hệ điều hành/trình duyệt.
+- Nếu thiết bị không có voice tiếng Việt, trình duyệt có thể đọc bằng giọng mặc định hoặc không đọc đúng. Muốn giọng đồng nhất trên mọi máy cần đóng gói file voice recording.
+- Patch này KHÔNG triển khai chuyển chapter multiplayer hoặc thay đổi Chapter 2.
+- Patch được dựng từ các đoạn source công khai trên GitHub. Môi trường hiện tại không thể clone repository để chạy git apply/build, vì vậy bắt buộc chạy `git apply --check` trước khi áp dụng.
