@@ -6,7 +6,7 @@ const LABELS: Record<Exclude<TouchControlId, "move">, string> = {
   interact: "USE",
   flashlight: "LIGHT",
   crouch: "CROUCH",
-  sprint: "RUN",
+  sprint: "AUTO",
   jump: "JUMP",
   inventory: "BAG",
   reload: "RELOAD",
@@ -26,8 +26,10 @@ export class MobileControls {
   private lookPointer: number | null = null;
   private lastLook = { x: 0, y: 0 };
   private joyCenter = { x: 0, y: 0 };
+  private autoRunActive = false;
   onAction: (action: TouchAction) => void = () => {};
   onHold: (code: string, down: boolean) => void = () => {};
+  onAutoRun: (enabled: boolean) => void = () => {};
   onMove: (x: number, y: number) => void = () => {};
   onLook: (dx: number, dy: number) => void = () => {};
 
@@ -53,7 +55,8 @@ export class MobileControls {
       b.setAttribute("aria-label", LABELS[id]);
       this.buttons.set(id, b);
       this.root.append(b);
-      if (id === "sprint" || id === "crouch") this.bindHoldButton(b, id === "sprint" ? "ShiftLeft" : "KeyC");
+      if (id === "sprint") this.bindAutoRunButton(b);
+      else if (id === "crouch") this.bindHoldButton(b, "KeyC");
       else this.bindTapButton(b, id);
     }
     this.bindJoystick();
@@ -78,6 +81,18 @@ export class MobileControls {
 
   getConfig() { return structuredClone(this.config); }
 
+  /** Keep the AUTO button and the player controller in sync when play mode changes. */
+  setAutoRun(active: boolean) {
+    if (this.autoRunActive === active) return;
+    this.autoRunActive = active;
+    const button = this.buttons.get("sprint");
+    if (button) {
+      button.textContent = active ? "STOP" : LABELS.sprint;
+      button.classList.toggle("active", active);
+    }
+    this.onAutoRun(active);
+  }
+
   private applyConfig() {
     this.root.style.setProperty("--touch-size", String(this.config.size));
     this.root.style.setProperty("--touch-opacity", String(this.config.opacity));
@@ -101,6 +116,26 @@ export class MobileControls {
     b.addEventListener("pointerup", release);
     b.addEventListener("pointercancel", release);
     b.addEventListener("lostpointercapture", () => b.classList.remove("pressed"));
+  }
+
+  private bindAutoRunButton(b: HTMLButtonElement) {
+    let activePointer: number | null = null;
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (activePointer !== null) return;
+      activePointer = e.pointerId;
+      try { b.setPointerCapture(e.pointerId); } catch {}
+      b.classList.add("pressed");
+      this.setAutoRun(!this.autoRunActive);
+    });
+    const release = (e: PointerEvent) => {
+      if (activePointer !== e.pointerId) return;
+      activePointer = null;
+      b.classList.remove("pressed");
+    };
+    b.addEventListener("pointerup", release);
+    b.addEventListener("pointercancel", release);
+    b.addEventListener("lostpointercapture", release);
   }
 
   private bindHoldButton(b: HTMLButtonElement, code: string) {
@@ -157,10 +192,14 @@ export class MobileControls {
     if (d > max) { dx *= max / d; dy *= max / d; }
     this.stickThumb.style.transform = `translate(${dx}px,${dy}px)`;
     const nx = dx / max, ny = dy / max;
+    // Rescale outside the dead zone so small thumb movements still produce
+    // precise slow movement, while a full deflection reaches full speed.
     const dead = 0.22;
-    const xAxis = Math.abs(nx) < dead ? 0 : nx;
-    const yAxis = Math.abs(ny) < dead ? 0 : ny;
-    this.onMove(xAxis, yAxis);
+    const axis = (value: number) => {
+      const magnitude = Math.abs(value);
+      return magnitude < dead ? 0 : Math.sign(value) * (magnitude - dead) / (1 - dead);
+    };
+    this.onMove(axis(nx), axis(ny));
   }
 
   private bindLook() {
@@ -169,6 +208,7 @@ export class MobileControls {
       e.preventDefault();
       if (this.lookPointer !== null) return;
       this.lookPointer = e.pointerId;
+      this.lookZone.classList.add("looking");
       this.lastLook = { x: e.clientX, y: e.clientY };
       try { this.lookZone.setPointerCapture(e.pointerId); } catch {}
     });
@@ -179,7 +219,11 @@ export class MobileControls {
       this.lastLook = { x: e.clientX, y: e.clientY };
       this.onLook(dx, dy);
     });
-    const stop = (e: PointerEvent) => { if (e.pointerId === this.lookPointer) this.lookPointer = null; };
+    const stop = (e: PointerEvent) => {
+      if (e.pointerId !== this.lookPointer) return;
+      this.lookPointer = null;
+      this.lookZone.classList.remove("looking");
+    };
     this.lookZone.addEventListener("pointerup", stop);
     this.lookZone.addEventListener("pointercancel", stop);
     this.lookZone.addEventListener("lostpointercapture", stop);
@@ -188,7 +232,9 @@ export class MobileControls {
   private releaseAll() {
     this.stickPointer = null;
     this.lookPointer = null;
+    this.lookZone.classList.remove("looking");
     this.onMove(0, 0);
+    this.setAutoRun(false);
     this.onHold("ShiftLeft", false);
     this.onHold("KeyC", false);
     for (const b of this.buttons.values()) b.classList.remove("pressed");

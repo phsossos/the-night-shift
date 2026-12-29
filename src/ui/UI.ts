@@ -452,11 +452,14 @@ export class UI {
     const p = el("div", "panel touch-editor");
     p.append(el("h2", "", this.tr("CUSTOMIZE TOUCH CONTROLS")));
     p.append(el("p", "dim", this.tr("Drag each control to move it. The preview represents your phone screen. Changes are saved automatically.")));
+    p.append(el("p", "dim", this.language === "vi"
+      ? "Joystick trái để di chuyển; vuốt vùng bên phải để xoay camera và đổi hướng khi đang chạy. Chạm AUTO để tự chạy, STOP để tắt."
+      : "Use the left joystick to move and swipe the right side to turn while running. Tap AUTO to keep moving forward; tap STOP to turn it off."));
     const stage = el("div", "touch-editor-stage");
     stage.append(el("div", "touch-editor-look", this.tr("DRAG HERE TO LOOK")));
     const ids: TouchControlId[] = ["move", "interact", "flashlight", "crouch", "sprint", "jump", "inventory", "reload", "pause"];
     const labels: Record<TouchControlId, string> = {
-      move: this.tr("MOVE"), interact: this.tr("USE"), flashlight: this.tr("LIGHT"), crouch: this.tr("CROUCH"), sprint: this.tr("RUN"),
+      move: this.tr("MOVE"), interact: this.tr("USE"), flashlight: this.tr("LIGHT"), crouch: this.tr("CROUCH"), sprint: "AUTO",
       jump: this.tr("JUMP"), inventory: this.tr("BAG"), reload: this.tr("RELOAD"), pause: "Ⅱ",
     };
     const preview = new Map<TouchControlId, HTMLElement>();

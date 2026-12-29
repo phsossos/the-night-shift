@@ -46,6 +46,10 @@ export class PlayerController {
   speed = 0;
   shake = 0;
   keys = new Set<string>();
+  /** Normalized mobile joystick input: x = strafe, y = forward/back. */
+  touchMove = new THREE.Vector2();
+  /** FPS-style forward auto-run, toggled by the mobile AUTO button. */
+  autoRun = false;
   onStep: (run: boolean, crouch: boolean) => void = () => {};
 
   look(dx: number, dy: number, sens: number) {
@@ -70,16 +74,28 @@ export class PlayerController {
       if (k.has("KeyS") || k.has("ArrowDown")) move.z += 1;
       if (k.has("KeyA") || k.has("ArrowLeft")) move.x -= 1;
       if (k.has("KeyD") || k.has("ArrowRight")) move.x += 1;
+      move.x += this.touchMove.x;
+      move.z += this.touchMove.y;
+      const movingBackward = k.has("KeyS") || k.has("ArrowDown") || this.touchMove.y > 0.22;
+      // Auto-run keeps forward movement active while the player swipes to turn.
+      // A deliberate backward input takes priority and lets the player retreat.
+      if (this.autoRun && !movingBackward) move.z -= 1;
     }
-    const moving = move.lengthSq() > 0;
+    let inputLength = move.length();
+    const moving = inputLength > 0.08;
     this.crouching = control && (k.has("ControlLeft") || k.has("ControlRight") || k.has("KeyC"));
-    this.running = moving && !this.crouching && !this.exhausted && (k.has("ShiftLeft") || k.has("ShiftRight"));
+    this.running = moving && !this.crouching && !this.exhausted && (this.autoRun || k.has("ShiftLeft") || k.has("ShiftRight"));
     this.stamina = THREE.MathUtils.clamp(this.stamina + dt * (this.running ? -1 / 7.5 : moving ? 0.11 : 0.22), 0, 1);
     if (this.stamina <= 0) this.exhausted = true;
     if (this.stamina > 0.3) this.exhausted = false;
     let max = this.crouching ? 1.15 : this.running ? 4.5 : 2.35;
     if (water) max *= 0.78;
-    if (moving) move.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(max);
+    if (inputLength > 1) {
+      move.multiplyScalar(1 / inputLength);
+      inputLength = 1;
+    }
+    // Preserve analog joystick pressure instead of snapping to full speed.
+    if (moving) move.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(max);
     // quick acceleration and braking: weight without ice-skating
     this.vel.lerp(move, 1 - Math.exp(-(moving ? 9 : 14) * dt));
 

@@ -151,16 +151,13 @@ export class Game implements Host {
     this.ui.mobileControls.setConfig(this.settings.mobileControls);
     this.ui.mobileControls.onMove = (x, y) => {
       if (this.mode !== "PLAYING") {
-        this.player.keys.delete("KeyW"); this.player.keys.delete("KeyA");
-        this.player.keys.delete("KeyS"); this.player.keys.delete("KeyD");
+        this.player.touchMove.set(0, 0);
         return;
       }
-      const k = this.player.keys;
-      for (const code of ["KeyW", "KeyA", "KeyS", "KeyD"]) k.delete(code);
-      if (y < -0.22) k.add("KeyW");
-      if (y > 0.22) k.add("KeyS");
-      if (x < -0.22) k.add("KeyA");
-      if (x > 0.22) k.add("KeyD");
+      this.player.touchMove.set(x, y);
+    };
+    this.ui.mobileControls.onAutoRun = (enabled) => {
+      this.player.autoRun = enabled && this.mode === "PLAYING";
     };
     this.ui.mobileControls.onHold = (code, down) => {
       if (down && this.mode === "PLAYING") this.player.keys.add(code);
@@ -1384,6 +1381,8 @@ export class Game implements Host {
     if (m !== "PLAYING") {
       this.questHintLastWallTime = performance.now();
       this.ui.hideQuestLocator();
+      this.player.autoRun = false;
+      this.ui.mobileControls.setAutoRun(false);
     }
     this.ui.mobileControls.setVisible(this.settings.mobileControls.enabled && (m === "PLAYING" || m === "HIDING"));
     // the network keeps running while a local menu is open: team mates do not freeze
