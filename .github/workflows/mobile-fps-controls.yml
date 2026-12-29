@@ -1,0 +1,36 @@
+name: Mobile FPS Controls Patch
+on:
+  push:
+    branches:
+      - patch/mobile-fps-controls-v1
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx tsc --noEmit
+      - run: node --experimental-strip-types tests/mobile-fps-controls.mjs
+      - name: Assemble overwrite patch
+        run: |
+          zip -r mobile-fps-controls-v1-patch.zip \
+            src/ui/MobileControls.ts \
+            src/player/PlayerController.ts \
+            src/game/Game.ts \
+            src/index.css \
+            src/ui/UI.ts \
+            tests/mobile-fps-controls.mjs \
+            MOBILE-CONTROLS-PATCH-VI.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-fps-controls-v1-patch
+          path: mobile-fps-controls-v1-patch.zip
+          retention-days: 7

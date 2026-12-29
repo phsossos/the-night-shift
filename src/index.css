@@ -106,6 +106,18 @@ pre { white-space: pre-wrap; font-family: "Courier New", monospace; font-size: 1
   touch-action: none;
   background: transparent;
 }
+.touch-look-zone::after {
+  content: "SWIPE TO TURN";
+  position: absolute;
+  top: 26%;
+  right: 20%;
+  color: rgba(220, 231, 219, .16);
+  font: 700 9px/1 monospace;
+  letter-spacing: .16em;
+  pointer-events: none;
+  transition: opacity .15s ease;
+}
+.touch-look-zone.looking::after { opacity: 0; }
 .touch-button {
   position: absolute;
   z-index: 3;
@@ -135,6 +147,8 @@ pre { white-space: pre-wrap; font-family: "Courier New", monospace; font-size: 1
 }
 .touch-interact { width: calc(70px * var(--touch-size)); height: calc(70px * var(--touch-size)); border-color: rgba(199, 173, 125, .75); }
 .touch-flashlight { border-color: rgba(174, 193, 191, .7); }
+.touch-sprint { border-color: rgba(205, 175, 116, .7); }
+.touch-sprint.active { color: #fff1d4; background: rgba(103, 69, 32, .94); border-color: rgba(236, 192, 111, .98); box-shadow: 0 0 16px rgba(211, 158, 77, .28), inset 0 0 12px rgba(239, 203, 135, .16); }
 .touch-pause { width: calc(42px * var(--touch-size)); height: calc(42px * var(--touch-size)); font-size: 15px; }
 .touch-stick {
   position: absolute;
