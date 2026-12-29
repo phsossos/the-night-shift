@@ -3,6 +3,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { Builder, type Collider } from "../world/Builder";
 import { canvasTex, mats, type MatName } from "../world/Materials";
+import { Prop } from "./physics";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Zone2 } from "./story";
 
 // ---------------- extra materials (added next to Chapter 1's set) ----------------
@@ -144,6 +146,8 @@ export class Level {
   lamps: Lamp[] = [];
   doors: Record<string, Door2> = {};
   hides: Record<string, Hide> = {};
+  /** loose clutter that people can bump into */
+  props: Prop[] = [];
   /** evidence / photo targets */
   shots: { id: string; pos: THREE.Vector3 }[] = [];
   patrol: [number, number][] = [];
@@ -185,6 +189,24 @@ export class Level {
       this.colliders.push({ minX: bb.min.x, maxX: bb.max.x, minZ: bb.min.z, maxZ: bb.max.z, minY: 0, maxY: Math.min(bb.max.y, 3) });
     }
     return o;
+  }
+
+  /** turn an object already in the level into physical clutter */
+  prop(o: THREE.Object3D, mass = 1) {
+    const p = new Prop(o, mass);
+    this.group.add(p.pivot);
+    this.props.push(p);
+    return o;
+  }
+
+  /** a small loose box / bag that is its own mesh, so it can move */
+  loose(mat: M, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, r = 0.04, mass = 0.5) {
+    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.1, h / 2.1, d / 2.1)), mats[m(mat)]);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.group.add(mesh);
+    return this.prop(mesh, mass);
   }
 
   door(id: string, x: number, z: number, axis: "x" | "z", initial = "closed", mat: M = "walnut", w = 1.2, label = "", h = 2.3) {
@@ -352,5 +374,5 @@ export function hedge(l: Level, x: number, z: number, w: number, d: number) {
 
 export function clutterShoes(l: Level, x: number, z: number, n = 3) {
   for (let i = 0; i < n; i++)
-    for (const s of [-0.08, 0.08]) l.b.soft(m(i % 2 ? "leather" : "carRed"), x + i * 0.32 + s, 0.05, z, 0.11, 0.09, 0.27, (Math.random() - 0.5) * 0.4, 0.04);
+    for (const s of [-0.08, 0.08]) l.loose(m(i % 2 ? "leather" : "carRed"), x + i * 0.32 + s, 0.05, z, 0.11, 0.09, 0.27, (Math.random() - 0.5) * 0.4, 0.04, 0.3);
 }

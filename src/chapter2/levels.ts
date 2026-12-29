@@ -41,7 +41,8 @@ function office() {
   l.paper(0.95, 0.83, -1.55, -0.2);
   b.box("red", -0.95, 0.83, -1.4, 0.3, 0.06, 0.4, 0.2);
   l.textPlane(["ST. AUBREY", "CONFIDENTIAL"], -0.95, 0.865, -1.4, 0.26, 0.34, 0, "#6e1510").rotation.set(-PI / 2, 0, 0.2);
-  l.model("modern_arm_chair_01", 0, 0, -3.3, 0, 1.1, true);
+  // his chair: the cushion sits under the hips of the seated clip (SEAT in cinematics.ts)
+  l.model("modern_arm_chair_01", 0, -0.07, -2.55, 0, 1, true);
   l.model("modern_arm_chair_01", -1.2, 0, 0.1, PI - 0.3, 1, true);
   l.model("modern_arm_chair_01", 1.2, 0, 0.1, PI + 0.3, 1, true);
   shelf(l, 5.75, -2.4, 2.4, true);
@@ -105,11 +106,12 @@ function flat() {
   b.box("black", -3.1, 0.46, 1.3, 0.08, 0.012, 0.16, 0.4);
   l.act("phone", -3.1, 0.55, 1.3, "phone", "read", 2.4);
   // packing
-  for (const [x, z, y] of [[-1.3, 2.8, 0], [-1.3, 2.2, 0], [-1.3, 2.8, 0.36], [0.4, -3.4, 0], [-4.4, 1.3, 0]] as const) l.model("cardboard_box_01", x, y, z, x * 3, 1.1);
+  for (const [x, z, y] of [[-1.3, 2.8, 0], [-1.3, 2.2, 0], [-1.3, 2.8, 0.36]] as const) l.model("cardboard_box_01", x, y, z, x * 3, 1.1);
+  for (const [x, z] of [[0.4, -3.4], [-4.4, 1.3]]) l.prop(l.model("cardboard_box_01", x, 0, z, x * 3, 1.1));
   b.collide(-1.3, 2.5, 0.6, 1.2, 0, 0.8);
   l.act("boxes", -1.3, 0.55, 2.5, "boxes");
   l.model("vintage_suitcase", 2.2, 0, -0.9, 0.7, 1);
-  l.model("vintage_suitcase", 4.2, 0, 1.2, -1.2, 0.9);
+  l.prop(l.model("vintage_suitcase", 4.2, 0, 1.2, -1.2, 0.9), 2);
   b.collide(2.2, -0.9, 0.6, 0.4, 0, 0.5);
   l.act("suitcase", 2.2, 0.45, -0.9, "suitcase");
   bed(l, 3.6, -2.7, 0);
@@ -195,9 +197,15 @@ function court(high: boolean) {
   dressCourt(l);
   l.model("covered_car", 22, 0, 26, 0, 1, true);
   // forgotten things
-  for (const [x, z] of [[-4, 0], [3.5, 21], [-11, 26]]) l.model("cardboard_box_01", x, 0, z, x, 1);
-  l.model("vintage_suitcase", 2.6, 0, 24, 1.2, 1);
-  b.ball("red", -6, 0.16, 15, 0.16);
+  for (const [x, z] of [[-4, 0], [3.5, 21], [-11, 26]]) l.prop(l.model("cardboard_box_01", x, 0, z, x, 1));
+  l.prop(l.model("vintage_suitcase", 2.6, 0, 24, 1.2, 1), 2);
+  {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), mats.red);
+    ball.position.set(-6, 0.16, 15);
+    ball.castShadow = true;
+    l.group.add(ball);
+    l.prop(ball, 0.3);
+  }
   l.textPlane(["TÒA A · TOWER A  ↑", "BÃI XE · PARKING  B1"], -7.5, 1.4, 25, 2.2, 0.8, 0);
   b.box("metalDark", -7.5, 0.6, 24.96, 0.1, 1.2, 0.06);
   skyline(l, 0, 75, 160, 0x141e36, 70);
@@ -267,13 +275,13 @@ function lobby() {
   }
   b.collide(-13.82, -0.1, 0.3, 3.2);
   l.textPlane(["HỘP THƯ · MAIL"], -13.88, 2.3, -0.1, 2, 0.3, PI / 2);
-  for (const [x, z] of [[-12.6, 1.4], [-12.9, 2.2], [-12.4, 2.6]]) l.model("cardboard_box_01", x, 0, z, z * 2, 0.9);
+  for (const [x, z] of [[-12.6, 1.4], [-12.9, 2.2], [-12.4, 2.6]]) l.prop(l.model("cardboard_box_01", x, 0, z, z * 2, 0.9));
   // directory + notice board
   b.box("metalDark", 4, 0.6, 7.8, 0.1, 1.2, 0.1);
   l.textPlane(["SƠ ĐỒ · BUILDING GUIDE", "R  Sân thượng / Roof", "12  1201–1204", "7  701–704", "L  Sảnh / Lobby", "B1  Bãi xe / Parking"], 4, 1.5, 7.8, 1.1, 1.1, PI);
   l.act("directory", 4, 1.45, 7.8, "directory", "read", 2.4);
   l.textPlane(["THÔNG BÁO · NOTICES", "Bảo trì thang máy 02/11", "Elevator maintenance", "Mất mèo / Lost cat: Bơ"], -13.88, 1.7, 5, 1.6, 1.1, PI / 2, "#6b5534", "#fff4da");
-  l.model("korean_fire_extinguisher_01", 13.6, 0, -8, 0, 1);
+  l.prop(l.model("korean_fire_extinguisher_01", 13.6, 0, -8, 0, 1), 3);
   // staff rooms
   b.wall("z", -10, 10, 14, [{ c: -5, w: 1.2 }, { c: 5, w: 1.2 }], { mat: m("walnut"), h: H });
   b.wall("x", 14, 21, -10, [], { mat: m("paint"), h: 3.2 });
@@ -410,10 +418,10 @@ function apartment(l: Level, u: Unit) {
       l.act("ringing", x0 + 4.6, 0.95, Z(2), "radio", "inspect");
       break;
     case "moved":
-      for (let i = 0; i < 6; i++) l.model("cardboard_box_01", x0 + 1.4 + (i % 3) * 0.55, i > 2 ? 0.34 : 0, Z(3.3), i, 1);
+      for (let i = 0; i < 6; i++) l.prop(l.model("cardboard_box_01", x0 + 1.4 + (i % 3) * 0.55, i > 2 ? 0.34 : 0, Z(3.3), i, 1));
       break;
     case "shopping":
-      for (let i = 0; i < 5; i++) b.soft(m(i % 2 ? "paper" : "carRed"), doorX + 0.5 + i * 0.22, 0.18, Z(0.5 + (i % 3) * 0.2), 0.2, 0.36, 0.16, i, 0.05);
+      for (let i = 0; i < 5; i++) l.loose(m(i % 2 ? "paper" : "carRed"), doorX + 0.5 + i * 0.22, 0.18, Z(0.5 + (i % 3) * 0.2), 0.2, 0.36, 0.16, i, 0.05);
       l.act("bags", doorX + 0.8, 0.45, Z(0.7), "bags", "inspect");
       break;
     case "voss":
@@ -488,13 +496,14 @@ function floorLevel(id: "f7" | "f12", num: string) {
   for (const x of [-7.5, 9.5]) {
     const ext = l.model("korean_fire_extinguisher_01", x, 0, -1.3, 0, 1);
     if (x < 0 && !top) l.act("w_extinguisher", x, 0.5, -1.25, "extinguisher", "take", 2.2, ext);
+    else l.prop(ext, 3);
   }
   l.model("security_camera_01", 12, 2.8, 1.45, PI, 1);
-  l.model("potted_plant_01", -2.8, 0, 1.25, 0, 1.3);
-  l.model("cardboard_box_01", 0.2, 0, -1.3, 0.4, 1);
-  l.model("cardboard_box_01", 0.3, 0.34, -1.3, 0.1, 0.7);
-  for (let i = 0; i < 3; i++) b.soft("black", 14.4 + i * 0.3, 0.18, 1.3, 0.34, 0.36, 0.34, i, 0.14);
-  b.cyl("plastic", 10.2, 0.12, -1.35, 0.045, 0.24, 8);
+  l.prop(l.model("potted_plant_01", -2.8, 0, 1.25, 0, 1.3), 2.5);
+  l.prop(l.model("cardboard_box_01", 0.2, 0, -1.3, 0.4, 1));
+  l.prop(l.model("cardboard_box_01", 0.3, 0.34, -1.3, 0.1, 0.7), 0.6);
+  for (let i = 0; i < 3; i++) l.loose("black", 14.4 + i * 0.3, 0.18, 1.3, 0.34, 0.36, 0.34, i, 0.14, 1);
+  l.loose("plastic", 10.2, 0.12, -1.35, 0.09, 0.24, 0.09, 0, 0.045, 0.3);
   b.box("black", -3.6, 0.02, 0.4, 0.08, 0.012, 0.16, 1.1);
   l.textPlane(["SƠ TÁN · EVACUATION", "▲ cầu thang bộ / use stairs"], 0.9, 1.7, -1.49, 1, 0.5, 0, "#d8d0c0", "#8a1810");
   if (top) {
@@ -590,6 +599,7 @@ function roof() {
   skyline(l, -48, 60, 150, 0x141e36, 90);
   l.spawn.fromStairs = [-11, -5, PI];
   l.spawn.start = [-11, -5, PI];
+  l.patrol = [[11, -5], [11, 5], [0, 8], [-10, 5], [2, -5]];
   return l.finish();
 }
 

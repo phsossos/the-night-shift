@@ -106,6 +106,8 @@ export class Sound {
   swing(spray: boolean) { this.fx((r) => r.noise(spray ? 1.1 : 0.25, spray ? 3000 : 900, spray ? 0.3 : 0.2, spray ? "highpass" : "bandpass")); }
   impact(p: THREE.Vector3) { this.audio.bang(p.clone().setY(1.3), 0.9); this.fx((r) => r.tone(90, 40, 0.25, 0.3, "triangle")); }
   bang(p?: THREE.Vector3, v = 1) { this.audio.bang(p, v); }
+  /** something light was bumped */
+  knock(v: number) { this.fx((r) => r.tone(150, 60, 0.09, 0.05 + v * 0.1, "triangle")); }
   scrape(p: THREE.Vector3) { this.audio.scrape(p); }
   siren(vol: number) { this.fx((r) => { for (let i = 0; i < 3; i++) { r.tone(500, 760, 1.2, vol, "triangle", undefined, i * 2.4); r.tone(760, 500, 1.2, vol, "triangle", undefined, i * 2.4 + 1.2); } }); }
   /** each ending has its own score */

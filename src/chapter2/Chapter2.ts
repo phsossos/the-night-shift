@@ -1,3 +1,4 @@
+import { stepProps, type Pusher } from "./physics";
 import * as THREE from "three";
 import "./chapter2.css";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -36,6 +37,8 @@ import { Store } from "./save";
 export type Mode = "LOADING" | "MENU" | "PLAY" | "HIDE" | "CINE" | "MODAL" | "PAUSE" | "DEAD" | "ENDING";
 
 const KILLER_ZONES: Zone2[] = ["f7", "f12", "lobby", "parking"];
+/** floors he ambushes her on if she goes there before the seventh */
+const WRONG_FLOORS: Zone2[] = ["f12", "parking", "roof"];
 const SAFE_SAVE: Zone2[] = ["office", "flat", "court", "lobby", "f7", "f12", "stairs", "roof", "parking"];
 
 export class Chapter2 {
@@ -55,6 +58,7 @@ export class Chapter2 {
   character!: CharacterTemplate;
   killer: Killer;
   killerBody!: Person;
+  private knockT = 0;
   cine: Timeline | null = null;
   /** extra per-frame visuals owned by the running cinematic */
   cineActors: (Human | Person)[] = [];
@@ -229,6 +233,7 @@ export class Chapter2 {
     this.applySettings();
     this.showMenu();
     (window as any).__ch2 = this;
+    if (new URLSearchParams(location.search).has("debug")) (window as any).__cine = cine;
     this.clock.getDelta();
     this.loop();
   }
@@ -530,8 +535,9 @@ export class Chapter2 {
     if (!d) return this.newGame();
     this.data = d;
     this.resetRun();
-    this.enter(d.zone, [d.pos[0], d.pos[1], d.yaw], false);
+    // already playing when we arrive, so the area's people and threats are set up again
     this.mode = "PLAY";
+    this.enter(d.zone, [d.pos[0], d.pos[1], d.yaw], false);
     this.ui.showHud(true);
     this.lock();
     // the payment confirmation is a step of the story, not an optional screen
@@ -553,7 +559,10 @@ export class Chapter2 {
     this.timers = [];
     this.player.keys.clear();
     this.handsVisible = true;
-    for (const l of Object.values(this.levels)) for (const lamp of l.lamps) lamp.off = false;
+    for (const l of Object.values(this.levels)) {
+      for (const lamp of l.lamps) lamp.off = false;
+      for (const prop of l.props) prop.reset();
+    }
   }
 
   save(label = this.data.checkpoint, notify = true) {
@@ -670,7 +679,15 @@ export class Chapter2 {
       lamps.forEach((l, i) => this.after(5 + i * 0.7, () => { l.off = true; this.sound.audio.click(); }));
       this.after(12, () => lamps.forEach((l) => (l.off = false)));
     }
-    if (d.flags.saw_cctv && KILLER_ZONES.includes(zone)) {
+    if (!d.flags.at_f7 && this.floorsOpen() && WRONG_FLOORS.includes(zone)) {
+      // the wrong floor: he is already there
+      this.killerDelay = -1;
+      if (this.spawnKiller(undefined, true)) {
+        this.killer.hear(this.player.pos.clone(), 200);
+        this.sound.audio.stinger();
+        this.after(0.6, () => this.say("wrongFloor", 4));
+      }
+    } else if (d.flags.saw_cctv && KILLER_ZONES.includes(zone)) {
       if (zone === "f7" && !d.flags.first_contact) {
         this.spawnKiller([12, 0]);
         this.flag("first_contact");
@@ -680,14 +697,22 @@ export class Chapter2 {
     }
   }
 
+  /** the lift and stairs open once the story sends her up to the seventh floor */
+  floorsOpen() {
+    const f = this.data.flags;
+    return !!(f.at_f7 || (f.saw_map && f.read_guard));
+  }
+
   /** he only ever arrives somewhere far from the player and out of her sight */
-  private spawnKiller(at?: [number, number]) {
+  private spawnKiller(at?: [number, number], force = false) {
     const l = this.level;
     const eye = new THREE.Vector3(this.player.pos.x, 1.6, this.player.pos.z);
     const spot = at ?? [...l.patrol]
       .map((p) => ({ p, d: Math.hypot(p[0] - eye.x, p[1] - eye.z) }))
       .filter((o) => o.d > 9 && !lineOfSight(new THREE.Vector3(o.p[0], 1.8, o.p[1]), eye, l.colliders.filter((c) => !c.clear && !c.off)))
-      .sort((a, b) => b.d - a.d)[0]?.p;
+      .sort((a, b) => b.d - a.d)[0]?.p
+      // an ambush must happen even without a hidden corner: take the farthest point
+      ?? (force ? [...l.patrol].sort((a, b) => Math.hypot(b[0] - eye.x, b[1] - eye.z) - Math.hypot(a[0] - eye.x, a[1] - eye.z))[0] : undefined);
     if (!spot) return false;
     this.killer.spawn(l, this.navs[l.id], spot[0], spot[1]);
     this.killer.aggressive = !!this.data.flags.at_parking || evidenceComplete(this.data);
@@ -786,6 +811,10 @@ export class Chapter2 {
       this.syncProps();
     };
     const sp = (zone: Zone2, from: string) => () => this.travel(zone, from);
+    if ((id === "elevator" || id === "stairs") && d.zone === "lobby" && !this.floorsOpen()) {
+      this.sound.audio.denied();
+      return this.say(!d.flags.read_guard ? "liftNeedNote" : "liftNeedMap", 4);
+    }
     if (this.level.doors[id] && !["office_exit", "flat_exit", "lobby_exit"].includes(id)) return this.useDoor(id);
     if (id.startsWith("hide_")) return this.enterHide(id);
     if (id.startsWith("brace_")) {
@@ -1397,6 +1426,7 @@ export class Chapter2 {
     }
     if (this.killerBody.root.visible) this.killerBody.update(dt);
     for (const a of this.cineActors) a.update(dt);
+    this.stepClutter(dt);
 
     // defence timers
     this.attackCd = Math.max(0, this.attackCd - dt);
@@ -1435,6 +1465,22 @@ export class Chapter2 {
     this.wade(dt);
     this.updateLights(dt);
     this.updateView(dt);
+  }
+
+  /** loose objects react to the player, the man in the raincoat and cutscene actors */
+  private stepClutter(dt: number) {
+    const mode = this.mode;
+    if (mode !== "PLAY" && mode !== "HIDE" && mode !== "CINE") return;
+    const pushers: Pusher[] = [];
+    if (mode === "PLAY") pushers.push({ pos: this.player.pos, radius: 0.3, solid: true });
+    if (this.killer.active) pushers.push({ pos: this.killer.pos, radius: 0.32 });
+    for (const a of this.cineActors) if (a.root.visible && Math.abs(a.root.position.y) < 0.3) pushers.push({ pos: a.root.position, radius: 0.28 });
+    const hit = stepProps(this.level.props, this.level.colliders, pushers, dt);
+    this.knockT -= dt;
+    if (hit && this.knockT <= 0) {
+      this.knockT = 0.22;
+      this.sound.knock(Math.min(1, hit / 4));
+    }
   }
 
   /** a creature got to her: a jolt and a shove, no damage */

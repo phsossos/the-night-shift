@@ -1,3 +1,4 @@
+import { resolveCircle } from "../player/PlayerController";
 import * as THREE from "three";
 import { Timeline } from "../game/Timeline";
 import { canvasTex } from "../world/Materials";
@@ -62,6 +63,43 @@ function walk(h: Walker, t: number, a: number, b: number, from: [number, number]
   h.speed = t > a && t < b ? Math.hypot(dx, dz) / (b - a) : 0;
   if (t >= a && t < b + 0.2) h.place(from[0] + dx * k, from[1] + dz * k, Math.atan2(-dx, -dz));
 }
+type Pt = [number, number];
+/** where you are `d` metres along a polyline, and which way it is heading */
+function along(path: Pt[], d: number) {
+  for (let i = 1; ; i++) {
+    const [ax, az] = path[i - 1], [bx, bz] = path[i];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (d <= len || i === path.length - 1) {
+      const k = THREE.MathUtils.clamp(d / len, 0, 1);
+      return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, yaw: Math.atan2(ax - bx, az - bz) };
+    }
+    d -= len;
+  }
+}
+const lengthOf = (path: Pt[]) => path.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0);
+/** like `walk`, but round the furniture: hand-placed waypoints at a constant pace */
+function stroll(h: Walker, t: number, a: number, b: number, path: Pt[]) {
+  const total = lengthOf(path), k = THREE.MathUtils.clamp((t - a) / (b - a), 0, 1);
+  h.speed = t > a && t < b ? total / (b - a) : 0;
+  if (t >= b + 0.2) return;
+  const at = along(path, total * k);
+  h.place(at.x, at.z, at.yaw);
+}
+/** people passing each other step aside instead of walking through one another */
+function separate(list: Walker[], min = 0.55) {
+  for (let pass = 0; pass < 3; pass++)
+    for (let i = 0; i < list.length; i++)
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i].root.position, b = list[j].root.position;
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+        if (d >= min) continue;
+        const push = (min - d) / 2;
+        // head-on: sidestep along x, the routes mostly run along z
+        const nx = d > 0.2 ? dx / d : dx < 0 ? -1 : 1, nz = d > 0.2 ? dz / d : 0;
+        a.x -= nx * push; a.z -= nz * push;
+        b.x += nx * push; b.z += nz * push;
+      }
+}
 const lookAt = (who: Walker, at: Looker | THREE.Vector3 | null) => {
   who.gaze.target = at === null ? null : at instanceof THREE.Vector3 ? at : () => at.head();
 };
@@ -112,7 +150,10 @@ function release(g: Chapter2) {
 }
 
 // ------------------------------------------------------------------ scene 1: the office
-const SEAT: [number, number] = [0, -2.62];
+/** where his hips are: the middle of the executive chair's cushion (see the office level) */
+const SEAT: [number, number] = [0, -2.55];
+/** the seated clip is authored a little high for this floor */
+const SEAT_DROP = -0.05;
 
 function contract(g: Chapter2, x: number, z: number) {
   const tex = canvasTex(256, 340, (c) => {
@@ -136,6 +177,7 @@ function contract(g: Chapter2, x: number, z: number) {
 
 export function executive(g: Chapter2) {
   const hale = cast(g, "hale", SEAT[0], SEAT[1], PI, "m_sit_table_breathe_01");
+  hale.root.position.y = SEAT_DROP;
   const aide = cast(g, "assistant", 2.15, -1.9, 0);
   aide.face(0, -1);
   const guard = cast(g, "guard", -1.5, 4.35, 0, "m_idle_neutral_02");
@@ -243,7 +285,7 @@ export function homecoming(g: Chapter2) {
     [6.4, dolly(V(0.7, 1.9, 3.2), V(0.1, 1.75, 2.6), V(-3, 0.6, 0.6), 52)],
   ], end);
   t.frame = (time) => {
-    walk(she, time, 0.3, 3.4, [-0.5, 3.4], [-1.55, 0.8]);
+    stroll(she, time, 0.3, 3.4, [[-0.5, 3.4], [-0.55, 1.7], [-1.55, 0.8]]);
     if (time > 3.6 && time < 6) she.face(-4, -0.4);
     if (time >= 6) she.face(-3.1, 1.3);
     cuts(time);
@@ -278,7 +320,7 @@ export function notice(g: Chapter2) {
     [11, close(she, V(0.75, 1.4, -0.9), -0.4, 1.0, 34)],
   ], end);
   t.frame = (time) => {
-    walk(she, time, 3.8, 5.8, [-2.2, 0.9], [-0.55, 3.25]);
+    if (time >= 3.8) stroll(she, time, 3.8, 5.8, [[-2.2, 0.9], [-0.6, 1.3], [-0.55, 3.25]]);
     if (time >= 5.9 && time < 8.6) she.face(-0.5, 4);
     if (time >= 8.6) she.face(-3.2, 3.2);
     cuts(time);
@@ -305,6 +347,7 @@ export function residentTalk(g: Chapter2) {
   const from = g.player.pos.clone(), yaw = g.player.yaw;
   const dir = from.clone().sub(man.root.position).setY(0).normalize();
   const spot = man.root.position.clone().addScaledVector(dir, 1.35);
+  resolveCircle(spot, 0.3, g.level.colliders);
   const she = heroine(g, spot.x, spot.z, 0);
   she.face(man.root.position.x, man.root.position.z);
   man.face(spot.x, spot.z);
@@ -616,8 +659,21 @@ function normal(g: Chapter2) {
   toCourt(g);
   const she = heroine(g, 0, 23, PI);
   const cars = [emergency(g, "police", -34, 37), emergency(g, "police", 34, 39.5), emergency(g, "ambulance", -40, 41)];
-  const officers = (["officer_m", "officer_f", "officer_m", "officer_f"] as Role[]).map((r, i) => cast(g, r, -3 + i * 2, 36, 0));
-  const medic = cast(g, "medic", 5.5, 36, 0);
+  // every route goes through the open gate and down the paving either side of the pool
+  const officerRoutes: Pt[][] = [
+    [[-3, 36], [-1.2, 32.5], [0.05, 31.15]],
+    [[-1.4, 36], [-1.6, 31], [-3.2, 21.6], [-9.3, 16.2], [-9.3, -2.6], [-2, -7]],
+    [[1.4, 36], [1.6, 31], [3.2, 21.4], [9, 16.2], [9, -2.6], [0.2, -7]],
+    [[3, 36], [2.8, 31], [4.2, 21], [9.7, 16.6], [9.7, -2.6], [2.4, -7]],
+  ];
+  const medicRoute: Pt[] = [[2.2, 37.6], [2.4, 31], [3.4, 21.4], [9.3, 16.4], [9.3, 2.4], [4.6, 2]];
+  const residentRoutes: Pt[][] = RESIDENTS.map((_, i) => {
+    const side = i < 3 ? -1 : 1, lane = 9 + (i % 2) * 0.6;
+    const end: Pt = [[-6, 22], [-3, 24], [-1, 22], [3, 24], [6, 22]][i] as Pt;
+    return [[-2 + i, -9], [side * 4, -6], [side * lane, -2.8], [side * lane, 16], end];
+  });
+  const officers = (["officer_m", "officer_f", "officer_m", "officer_f"] as Role[]).map((r, i) => cast(g, r, officerRoutes[i][0][0], officerRoutes[i][0][1], 0));
+  const medic = cast(g, "medic", medicRoute[0][0], medicRoute[0][1], 0);
   const people = RESIDENTS.map((r, i) => cast(g, r, -2 + i, -9, PI));
   const lead = officers[0];
   const t = new Timeline(40, () => done(g, "normal"));
@@ -657,12 +713,13 @@ function normal(g: Chapter2) {
     if (time > 5.6 && time < 30) she.place(0, 29.8, PI);
     officers.forEach((o, i) => {
       if (i === 0) {
-        walk(o, time, 7.5, 11, [-1, 36], [0.05, 31.15]);
+        if (time >= 7.5) stroll(o, time, 7.5, 11, officerRoutes[0]);
         if (time > 11.1) o.face(0, 29.8);
-      } else walk(o, time, 9 + i, 22 + i, [-4 + i * 3, 36], [-2 + i * 1.4, -7]);
+      } else if (time >= 9 + i) stroll(o, time, 9 + i, 24 + i * 1.5, officerRoutes[i]);
     });
-    walk(medic, time, 10, 27, [5.5, 36], [3.4, 6]);
-    people.forEach((r, i) => walk(r, time, 17 + i * 1.6, 34 + i * 1.6, [-1.6 + i * 0.8, -9], [-6 + i * 3, 22 + (i % 2) * 2]));
+    if (time >= 10) stroll(medic, time, 10, 27, medicRoute);
+    people.forEach((r, i) => { if (time >= 17 + i * 1.6) stroll(r, time, 17 + i * 1.6, 33 + i * 1.4, residentRoutes[i]); });
+    separate([...officers.slice(1), medic, ...people]);
     cuts(time);
   };
   run(g, t);
@@ -675,7 +732,10 @@ function bad(g: Chapter2) {
   const she = heroine(g, -3, 18, -0.4);
   she.crouch = true;
   const cars = [emergency(g, "police", -44, 37), emergency(g, "ambulance", 46, 40.5)];
-  const bearers = [cast(g, "medic", 2, 30, 0), cast(g, "officer_m", 2, 32, 0)];
+  // from the ambulance, through the gate and down the clear west side of the pool
+  const carry: Pt[] = [[2, 33.5], [2, 29], [-3.6, 21.8], [-9.4, 16.4], [-9.4, 7]];
+  const reach = lengthOf(carry) - 1.3;
+  const bearers = [cast(g, "medic", 2, 30, 0), cast(g, "officer_m", 2, 33, 0)];
   const officer = cast(g, "officer_f", -0.5, 25, PI);
   const stretcher = box(g, 0x8a8f96, 0.7, 0.08, 2, 2, 0.85, 31);
   const sheet = covered(g, 2, 1.02, 31);
@@ -717,9 +777,18 @@ function bad(g: Chapter2) {
     cars[0].drive(-44, -9, span(time, 8, 17));
     cars[1].drive(46, 12, span(time, 8, 17));
     for (const c of cars) c.flash(time * 0.35);
-    const z = time < 24 ? 31 - span(time, 14, 24) * 40 : -9 + span(time, 25, 36) * 38;
-    bearers.forEach((b, i) => { b.place(2, z + (i ? 1.3 : -1.3), time < 24 ? 0 : PI); b.speed = (time > 14 && time < 24) || (time > 25 && time < 36) ? 1.1 : 0; });
-    stretcher.position.z = sheet.position.z = z;
+    // distance along the route: out empty-handed, back with the covered body
+    const s = time < 24 ? THREE.MathUtils.lerp(1.3, reach, span(time, 13, 24)) : THREE.MathUtils.lerp(reach, 1.3, span(time, 25, 38));
+    const moving = (time > 13 && time < 24) || (time > 25 && time < 38);
+    bearers.forEach((b, i) => {
+      const at = along(carry, s + (i ? -1.3 : 1.3));
+      b.place(at.x, at.z, time < 24 ? at.yaw : at.yaw + PI);
+      b.speed = moving ? (reach - 1.3) / 12 : 0;
+    });
+    const mid = along(carry, s);
+    stretcher.position.set(mid.x, 0.85, mid.z);
+    sheet.position.set(mid.x, 1.02, mid.z);
+    stretcher.rotation.y = sheet.rotation.y = mid.yaw;
     sheet.visible = time > 24;
     walk(officer, time, 25, 30, [-0.5, 25], [-2.35, 18.9]);
     if (time >= 30) officer.face(-3, 18);
@@ -733,12 +802,14 @@ function simp(g: Chapter2) {
   g.mode = "CINE";
   g.clearCine();
   g.enter("roof", "start", false);
-  const she = heroine(g, -1.2, 2, -PI / 2);
+  // the dining table ends at z = 2.1: they talk well clear of it
+  const Z = 3.5;
+  const she = heroine(g, -1.2, Z, -PI / 2);
   const him = makeKiller();
   g.scene.add(him.root);
   g.cineActors.push(him);
   g.killerBody.root.visible = false;
-  him.place(1.2, 2, PI / 2);
+  him.place(1.2, Z, PI / 2);
   lookAt(she, him);
   lookAt(him, she);
   const t = new Timeline(36, () => done(g, "simp"));
@@ -749,24 +820,24 @@ function simp(g: Chapter2) {
     { at: 12, key: "s3", sec: 5, by: him, to: she, gesture: "m_gestic_talk_neutral_02", feel: "neutral", others: [she] },
     { at: 18.5, key: "s4", sec: 5, by: she, to: him, others: [him] },
   ]);
-  t.at(8.5, () => { him.emotion = "sad"; lookAt(him, V(0, 0, 2.6)); }).at(10.6, () => lookAt(him, she));
+  t.at(8.5, () => { him.emotion = "sad"; lookAt(him, V(0, 0, Z + 0.6)); }).at(10.6, () => lookAt(him, she));
   t.at(21.5, () => him.gesture("m_gestic_listen_accept_04", 2.5));
   t.at(28, () => { g.sound.buzz(); insert(g, "UNKNOWN NUMBER · SITE TWO", g.t("s5")); });
   const cuts = rig(g, [
-    [0, dolly(V(0, 1.7, 6.4), V(0, 1.65, 5), V(0, 1.3, 2), 44)],
+    [0, dolly(V(0, 1.7, 7.9), V(0, 1.65, 6.5), V(0, 1.3, Z), 44)],
     [2, ots(him, she, 1, 34)],
     [5.5, ots(she, him, -1, 34)],
     [9, close(him, she, 0.45, 1, 30)],
     [12, close(him, she, -0.3, 0.9, 28)],
     [15.5, close(she, him, 0.4, 0.9, 30)],
     [18.5, two(she, him, 1, 3, 40)],
-    [24, dolly(V(5, 2.5, 7.5), V(5, 5.5, 7.5), V(-4, 1.3, -1), 55, V(-8, 0, -5))],
+    [24, dolly(V(5, 2.5, 8.6), V(5, 5.5, 8.6), V(-4, 1.3, 0), 55, V(-8, 0, -5))],
   ], 36);
   t.frame = (time) => {
     if (time > 24) {
       lookAt(she, null);
-      walk(she, time, 24, 34, [-1.2, 2], [-10.2, -5.6]);
-      walk(him, time, 24.6, 35, [1.2, 2], [-8.4, -5.2]);
+      stroll(she, time, 24, 34, [[-1.2, Z], [-3.2, 3.3], [-6, 0], [-10.2, -5.6]]);
+      if (time >= 24.6) stroll(him, time, 24.6, 35, [[1.2, Z], [-0.8, 4], [-3.3, 3.8], [-6.6, 0.3], [-8.4, -5.2]]);
     }
     g.ui.fade(span(time, 34, 36) * 0.7);
     cuts(time);

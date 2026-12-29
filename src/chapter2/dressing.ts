@@ -41,7 +41,7 @@ function bin(l: Level, x: number, z: number, color: number) {
   g.position.set(x, 0, z);
   g.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = o.receiveShadow = true) : 0));
   l.group.add(g);
-  l.b.collide(x, z, 0.6, 0.6, 0, 1);
+  l.prop(g, 2.5);
 }
 
 /** residents' mailboxes: framed doors with slots, locks and numbers */
