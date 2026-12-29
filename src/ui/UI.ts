@@ -6,6 +6,13 @@ import { RotateGate } from "./RotateGate";
 import { defaultTouchControls } from "../game/GameState";
 import { translateText, translateTree } from "../i18n/Localization";
 import type { ChatMessage } from "../net/protocol";
+import type { VoiceChat } from "../net/VoiceChat";
+import { VoiceDock, isTouchScreen } from "./VoiceDock";
+
+const QUICK_MESSAGES = {
+  en: ["Follow me!", "Help me!", "Run!", "It's coming!", "Over here", "OK"],
+  vi: ["Theo tôi!", "Cứu tôi!", "Chạy đi!", "Nó tới rồi!", "Ở đây nè", "OK"],
+};
 
 export function el(tag: string, cls = "", html = "") {
   const e = document.createElement(tag);
@@ -47,6 +54,9 @@ export class UI {
   onChatSend: (text: string) => void = () => {};
   onChatOpen: () => void = () => {};
   onChatClose: () => void = () => {};
+  private voiceDock = new VoiceDock();
+  private chatFeed = el("div", "chat-feed");
+  private chatQuick = el("div", "chat-quick");
   modal = el("div", "modal hidden");
   readonly mobileControls = new MobileControls(defaultTouchControls);
   private rotateGate = new RotateGate();
@@ -76,6 +86,11 @@ export class UI {
     const send = this.chatSend;
     send.onclick = submitChat;
     send.type = "button";
+    // keep the phone keyboard open while sending
+    send.addEventListener("pointerdown", (event) => event.preventDefault());
+    this.chatInput.enterKeyHint = "send";
+    this.chatInput.addEventListener("focus", () => this.setTyping(true));
+    this.chatInput.addEventListener("blur", () => this.setTyping(false));
     form.append(this.chatInput, send);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -84,16 +99,26 @@ export class UI {
     });
     this.chatInput.addEventListener("keydown", (event) => {
       event.stopPropagation();
+      // Vietnamese and other IMEs use Enter to finish a word first
+      if (event.isComposing) return;
       if (event.key === "Enter") {
         event.preventDefault();
-        submitChat();
+        if (this.chatInput.value.trim()) submitChat();
+        else if (!isTouchScreen()) this.closeChat();
       } else if (event.key === "Escape") {
         event.preventDefault();
         this.closeChat();
       }
     });
-    this.chatPanel.append(heading, this.chatLog, form);
-    this.chatRoot.append(this.chatToggle, this.chatPanel);
+    this.renderQuickMessages();
+    this.chatPanel.append(heading, this.chatLog, this.chatQuick, form);
+    this.chatToggle.addEventListener("mousedown", (event) => event.preventDefault());
+    const bar = el("div", "comms-bar");
+    bar.append(this.chatToggle, this.voiceDock.buttons);
+    const dock = el("div", "comms-dock");
+    dock.append(bar, this.voiceDock.list, this.chatFeed);
+    this.chatRoot.append(dock, this.chatPanel);
+    this.chatToggle.textContent = this.chatLabel();
 
     parent.append(this.hud, this.fadeEl, this.toasts, this.sub, this.modal, this.chatRoot);
     this.mobileControls.mount(parent);
@@ -110,6 +135,8 @@ export class UI {
     this.chatSend.textContent = this.tr("SEND");
     this.chatInput.placeholder = this.tr("Message your team…");
     this.chatToggle.textContent = this.chatLabel();
+    this.renderQuickMessages();
+    this.voiceDock.setLanguage(language);
     this.mobileControls.setLanguage(language);
   }
 
@@ -130,9 +157,53 @@ export class UI {
 
   setChatAvailable(available: boolean) {
     this.chatEnabled = available;
-    if (!available) this.closeChat(false);
+    if (!available) {
+      this.closeChat(false);
+      this.voiceDock.bind(null);
+    }
     this.syncChatVisibility();
   }
+
+  setVoice(voice: VoiceChat | null, nameOf: (id: string) => string) {
+    this.voiceDock.bind(voice, nameOf);
+  }
+
+  pressVoice() {
+    this.voiceDock.press();
+  }
+
+  private renderQuickMessages() {
+    this.chatQuick.replaceChildren(...QUICK_MESSAGES[this.language === "vi" ? "vi" : "en"].map((text) => {
+      const b = button(text, () => this.onChatSend(text), "chat-quick-button");
+      b.addEventListener("pointerdown", (event) => event.preventDefault());
+      return b;
+    }));
+  }
+
+  /** While the on-screen keyboard is up, fit the chat into the part of the screen it leaves free. */
+  private setTyping(typing: boolean) {
+    const viewport = window.visualViewport;
+    if (!viewport || !isTouchScreen()) return;
+    viewport.removeEventListener("resize", this.fitKeyboard);
+    viewport.removeEventListener("scroll", this.fitKeyboard);
+    this.chatPanel.classList.toggle("typing", typing);
+    if (typing) {
+      viewport.addEventListener("resize", this.fitKeyboard);
+      viewport.addEventListener("scroll", this.fitKeyboard);
+      this.fitKeyboard();
+    } else {
+      this.chatPanel.style.top = this.chatPanel.style.height = "";
+      window.scrollTo(0, 0);
+    }
+  }
+
+  private fitKeyboard = () => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    this.chatPanel.style.top = `${viewport.offsetTop}px`;
+    this.chatPanel.style.height = `${viewport.height}px`;
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+  };
 
   private syncChatVisibility() {
     this.chatRoot.classList.toggle("hidden", !this.chatEnabled || !this.hudVisible);
@@ -145,7 +216,7 @@ export class UI {
   }
 
   private chatLabel() {
-    const base = this.tr("CHAT · ENTER");
+    const base = isTouchScreen() ? "💬 CHAT" : this.tr("CHAT · ENTER");
     return this.unreadChat > 0 ? `${base} · ${this.unreadChat}` : base;
   }
 
@@ -155,7 +226,11 @@ export class UI {
     this.unreadChat = 0;
     this.chatToggle.textContent = this.chatLabel();
     this.chatPanel.classList.remove("hidden");
-    this.chatInput.focus();
+    this.chatRoot.classList.add("chat-open");
+    this.chatFeed.replaceChildren();
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    // on phones the keyboard only comes up when the text box is tapped
+    if (!isTouchScreen()) this.chatInput.focus();
     this.onChatOpen();
   }
 
@@ -163,17 +238,24 @@ export class UI {
     if (!this.chatOpenState) return;
     this.chatOpenState = false;
     this.chatPanel.classList.add("hidden");
+    this.chatRoot.classList.remove("chat-open");
     this.chatInput.blur();
     if (notify) this.onChatClose();
   }
 
   clearChat() {
     this.chatLog.replaceChildren();
+    this.chatFeed.replaceChildren();
     this.unreadChat = 0;
     this.chatToggle.textContent = this.chatLabel();
   }
 
-  appendChatMessage(message: ChatMessage) {
+  showChatHistory(messages: ChatMessage[]) {
+    this.clearChat();
+    for (const message of messages) this.appendChatMessage(message, false);
+  }
+
+  appendChatMessage(message: ChatMessage, live = true) {
     const line = el("div", message.senderId ? (message.name ? "chat-line" : "chat-line system") : "chat-line system");
     if (message.name) {
       const author = el("span", "chat-author");
@@ -186,9 +268,14 @@ export class UI {
     this.chatLog.append(line);
     while (this.chatLog.children.length > 40) this.chatLog.firstElementChild?.remove();
     this.chatLog.scrollTop = this.chatLog.scrollHeight;
-    if (!this.chatOpenState) {
+    if (live && !this.chatOpenState) {
       this.unreadChat++;
       this.chatToggle.textContent = this.chatLabel();
+      // show new messages over the game for a few seconds, no need to open the chat
+      const preview = line.cloneNode(true) as HTMLElement;
+      this.chatFeed.append(preview);
+      while (this.chatFeed.children.length > 3) this.chatFeed.firstElementChild?.remove();
+      setTimeout(() => preview.remove(), 7000);
     }
   }
 

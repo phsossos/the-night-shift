@@ -3,7 +3,17 @@ import { joinRoom, rooms, sweep } from "@/server/rooms";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const MAX_BODY = 64_000;
+/** STUN is enough on most networks. Set TURN_* for players behind strict NATs (common on mobile data). */
+function iceServers() {
+  const servers: { urls: string | string[]; username?: string; credential?: string }[] = [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+  ];
+  const urls = process.env.TURN_URL?.split(",").map((u) => u.trim()).filter(Boolean);
+  if (urls?.length) servers.push({ urls, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  return servers;
+}
+
+const MAX_BODY = 128_000;
 
 export async function POST(request: Request, { params }: { params: Promise<{ op: string }> }) {
   const { op } = await params;
@@ -21,7 +31,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ op:
   if (op === "join") {
     try {
       const { room, client } = joinRoom(code, body.name);
-      return Response.json({ sessionId: client.sessionId, chapter: room.chapter, players: [...room.state.players] });
+      return Response.json({ sessionId: client.sessionId, chapter: room.chapter, players: [...room.state.players], iceServers: iceServers() });
     } catch (err) {
       return Response.json({ error: (err as Error).message }, { status: 409 });
     }

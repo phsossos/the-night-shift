@@ -7,7 +7,7 @@ import type { NetPlayer } from "./protocol";
 const POLL_MS = 60;
 const TIMEOUT_MS = 8000;
 /** only the newest of these is worth sending */
-const LATEST_ONLY = new Set(["update", "entity:state", "world:request", "entity:request", "ch2:request"]);
+const LATEST_ONLY = new Set(["update", "entity:state", "world:request", "entity:request", "ch2:request", "voice:set"]);
 
 type PlayerRow = NetPlayer & { toJSON(): NetPlayer };
 type Payload = Record<string, unknown>;
@@ -27,6 +27,7 @@ async function post(op: string, body: Payload, keepalive = false) {
 export class HttpRoom {
   readonly state = { players: new Map<string, PlayerRow>() };
   chapter: 1 | 2 = 1;
+  iceServers: RTCIceServer[] = [];
   private handlers = new Map<string, (payload: unknown) => void>();
   private stateListeners: (() => void)[] = [];
   private outbox: [string, unknown][] = [];
@@ -48,6 +49,7 @@ export class HttpRoom {
     if (status !== 200) throw new Error(data.error ?? "join failed");
     const room = new HttpRoom(data.sessionId, code);
     room.chapter = data.chapter;
+    room.iceServers = data.iceServers ?? [];
     room.setPlayers(data.players);
     addEventListener("pagehide", room.onPageHide);
     setTimeout(() => void room.poll(), 0);

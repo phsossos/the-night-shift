@@ -202,8 +202,7 @@ export class Game implements Host {
     this.mp.onEntityOwner = () => this.refreshEntityAuthority();
     this.mp.onEntitySpawningDisabled = (disabled) => this.applyEntitySpawningDisabled(disabled);
     this.mp.onChatHistory = (messages) => {
-      this.ui.clearChat();
-      for (const message of messages) this.ui.appendChatMessage(message);
+      this.ui.showChatHistory(messages);
     };
     this.mp.onChatMessage = (message) => this.ui.appendChatMessage(message);
     this.ui.onChatSend = (text) => this.mp.sendChat(text);
@@ -492,6 +491,10 @@ export class Game implements Host {
 
   private keydown(e: KeyboardEvent) {
     const c = e.code;
+    if (this.mp.active && c === "KeyM" && !e.repeat && !this.ui.isChatOpen && ["PLAYING", "HIDING", "PAUSED"].includes(this.mode)) {
+      this.ui.pressVoice();
+      return;
+    }
     if (this.mp.active && c === "Enter" && ["PLAYING", "HIDING", "PAUSED"].includes(this.mode)) {
       e.preventDefault();
       this.player.keys.clear();
@@ -622,6 +625,7 @@ export class Game implements Host {
     if (this.mp.chapter === 2) return this.handOff();
     this.applyEntitySpawningDisabled(this.mp.entitySpawningDisabled);
     this.ui.setChatAvailable(true);
+    this.ui.setVoice(this.mp.voice, (id) => this.mp.playerName(id));
     const data = newGameData();
     data.pos = [spawn.x, spawn.z];
     data.zone = spawn.zone;

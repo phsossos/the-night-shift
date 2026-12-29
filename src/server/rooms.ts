@@ -5,6 +5,7 @@ import {
   ACTION_NAMES, DOOR_STATES, MAX_PLAYERS, SPAWNS, ZONE_NAMES,
   emptySharedWorld, emptyEntitySnapshot, emptyCh2Shared, mergeCh2Shared, ENTITY_AI_STATES,
   type DoorState, type NetPlayer, type PlayerUpdate, type SharedWorldState, type EntitySnapshot, type ChatMessage, MAX_CHAT_MESSAGE_LENGTH,
+  MAX_SDP_LENGTH, type VoicePeer, type VoiceSignal,
 } from "@/net/protocol";
 
 type Handler = (client: Client, payload: any) => void;
@@ -17,7 +18,7 @@ export class Client {
   constructor(readonly sessionId: string) {}
   send(type: string, payload?: unknown) {
     // only the newest snapshot of these matters; do not let a sleeping tab pile them up
-    if (type === "entity:state" || type === "world:state" || type === "ch2:state") this.queue = this.queue.filter((q) => q[1] !== type);
+    if (type === "entity:state" || type === "world:state" || type === "ch2:state" || type === "voice:roster") this.queue = this.queue.filter((q) => q[1] !== type);
     this.queue.push([++this.seq, type, payload]);
     if (this.queue.length > 200) this.queue.shift();
   }
@@ -51,6 +52,11 @@ export class ShiftRoom {
   private entitySpawningDisabled = false;
   private chatHistory: ChatMessage[] = [];
   private chatLastSent = new Map<string, number>();
+  private voice = new Map<string, { nonce: string; mic: boolean }>();
+
+  private voiceRoster(): VoicePeer[] {
+    return [...this.voice].map(([id, v]) => [id, v.nonce, v.mic]);
+  }
 
   private onMessage(type: string, handler: Handler) {
     this.handlers.set(type, handler);
@@ -120,6 +126,34 @@ export class ShiftRoom {
       this.chatHistory.push(message);
       if (this.chatHistory.length > 40) this.chatHistory.shift();
       this.broadcast("chat:message", message);
+    });
+
+    this.onMessage("voice:set", (client: Client, raw: { nonce?: unknown; mic?: unknown } | null) => {
+      if (!this.state.players.has(client.sessionId)) return;
+      const previous = this.voice.get(client.sessionId);
+      if (!raw || !safeKey(raw.nonce)) {
+        if (!this.voice.delete(client.sessionId)) return;
+      } else {
+        const mic = raw.mic === true;
+        if (previous && previous.nonce === raw.nonce && previous.mic === mic) return;
+        this.voice.set(client.sessionId, { nonce: raw.nonce, mic });
+      }
+      this.broadcast("voice:roster", this.voiceRoster());
+    });
+
+    // Relay one WebRTC offer/answer between two players who are both in voice. Audio never touches the server.
+    this.onMessage("voice:signal", (client: Client, raw: Partial<VoiceSignal> | null) => {
+      if (!raw || typeof raw.to !== "string" || raw.to === client.sessionId) return;
+      const mine = this.voice.get(client.sessionId);
+      const theirs = this.voice.get(raw.to);
+      if (!mine || !theirs || mine.nonce !== raw.fromNonce || theirs.nonce !== raw.toNonce) return;
+      if ((raw.type !== "offer" && raw.type !== "answer") || !safeKey(raw.offerId)) return;
+      if (typeof raw.sdp !== "string" || raw.sdp.length > MAX_SDP_LENGTH) return;
+      const signal: VoiceSignal = {
+        from: client.sessionId, to: raw.to, fromNonce: mine.nonce, toNonce: theirs.nonce,
+        type: raw.type, offerId: raw.offerId, sdp: raw.sdp,
+      };
+      this.clients.get(raw.to)?.send("voice:signal", signal);
     });
 
     this.onMessage("world:request", (client: Client) => {
@@ -276,6 +310,7 @@ export class ShiftRoom {
     client.send("entity:state", { ...this.entityState });
     client.send("entity:spawn-setting", this.entitySpawningDisabled);
     client.send("chat:history", this.chatHistory.slice(-40));
+    client.send("voice:roster", this.voiceRoster());
   }
 
   onDrop(client: Client) {
@@ -293,6 +328,7 @@ export class ShiftRoom {
     client.send("entity:state", { ...this.entityState });
     client.send("entity:spawn-setting", this.entitySpawningDisabled);
     client.send("chat:history", this.chatHistory.slice(-40));
+    client.send("voice:roster", this.voiceRoster());
   }
 
   onLeave(client: Client) {
@@ -300,6 +336,7 @@ export class ShiftRoom {
     this.state.players.delete(client.sessionId);
     this.joinOrder = this.joinOrder.filter((id) => id !== client.sessionId);
     this.chatLastSent.delete(client.sessionId);
+    if (this.voice.delete(client.sessionId)) this.broadcast("voice:roster", this.voiceRoster());
     this.chooseEntityOwner();
   }
 }

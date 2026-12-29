@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { HttpRoom } from "./transport";
+import { VoiceChat } from "./VoiceChat";
 import { CharacterTemplate, loadCharacter } from "../character/CharacterAsset";
 import { RemotePlayer } from "./RemotePlayer";
 import {
@@ -92,6 +93,8 @@ export class Multiplayer {
   /** hide team mates so a cutscene only ever shows one character */
   cinematic = false;
   private room: HttpRoom | null = null;
+  /** lives as long as the room does, so talk carries on across chapters */
+  voice: VoiceChat | null = null;
   private entityOwner = "";
   private entityState = emptyEntitySnapshot();
   entitySpawningDisabled = false;
@@ -156,6 +159,9 @@ export class Multiplayer {
     this.template = await loadCharacter();
     const room = await HttpRoom.join(name, code.trim() || "night");
     // Attach message listeners immediately: the room snapshot can arrive before its first state patch.
+    const voice = new VoiceChat((type, payload) => room.send(type, payload), room.sessionId, room.iceServers);
+    room.onMessage("voice:roster", (raw: unknown) => voice.handleRoster(raw));
+    room.onMessage("voice:signal", (raw: unknown) => void voice.handleSignal(raw));
     room.onMessage("chapter:advance", () => this.onChapterAdvance());
     room.onMessage("ch2:state", (raw: unknown) => {
       const next = emptyCh2Shared();
@@ -223,6 +229,7 @@ export class Multiplayer {
     }
 
     this.room = room;
+    this.voice = voice;
     const ownPlayer = room.state.players.get(room.sessionId);
     if (!ownPlayer) {
       this.room = null;
@@ -234,6 +241,8 @@ export class Multiplayer {
     room.onLeave(() => {
       if (this.room !== room) return;
       this.room = null;
+      this.voice?.destroy();
+      this.voice = null;
       this.entityOwner = "";
       const wasDisabled = this.entitySpawningDisabled;
       this.entitySpawningDisabled = false;
@@ -262,6 +271,10 @@ export class Multiplayer {
     }
     this.room.send("entity:spawn-setting", next);
     return true;
+  }
+
+  playerName(id: string) {
+    return this.room?.state.players.get(id)?.name ?? "";
   }
 
   sendChat(raw: string) {
@@ -426,6 +439,8 @@ export class Multiplayer {
     this.attempt++;
     const room = this.room;
     this.room = null;
+    this.voice?.destroy();
+    this.voice = null;
     this.clear();
     this.sendClock = this.worldClock = 0;
     this.sharedWorld = emptySharedWorld();

@@ -375,6 +375,10 @@ export class Chapter2 {
     const c = e.code;
     if (["Tab", "Space"].includes(c)) e.preventDefault();
     if (e.repeat) return;
+    if (this.mp && c === "KeyM" && !e.repeat && !this.ui.isChatOpen && ["PLAY", "HIDE", "PAUSE"].includes(this.mode)) {
+      this.ui.pressVoice();
+      return;
+    }
     if (this.mp && c === "Enter" && ["PLAY", "HIDE", "PAUSE"].includes(this.mode)) {
       e.preventDefault();
       this.player.keys.clear();
@@ -421,14 +425,14 @@ export class Chapter2 {
     };
     mp.onConnectionStatus = (status) => this.ui.toast(status === "reconnecting" ? "Connection interrupted — reconnecting…" : "Connection restored.");
     mp.onChatHistory = (messages) => {
-      this.ui.clearChat();
-      for (const m of messages) this.ui.appendChatMessage(m);
+      this.ui.showChatHistory(messages);
     };
     mp.onChatMessage = (m) => this.ui.appendChatMessage(m);
     this.ui.onChatSend = (text) => mp.sendChat(text);
     this.ui.onChatOpen = () => { this.player.keys.clear(); this.blocking = false; this.unlock(); };
     this.ui.onChatClose = () => { if (this.mode === "PLAY" || this.mode === "HIDE") this.lock(); };
     this.ui.setChatAvailable(true);
+    this.ui.setVoice(mp.voice, (id) => mp.playerName(id));
 
     // late joiners need the team's progress before choosing where to start
     await new Promise<void>((resolve) => {

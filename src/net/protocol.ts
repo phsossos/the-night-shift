@@ -132,3 +132,18 @@ export function mergeCh2Shared(target: Ch2Shared, raw: unknown): boolean {
   }
   return changed;
 }
+
+// ---------------- voice chat (WebRTC audio, signalled through the room) ----------------
+export const MAX_SDP_LENGTH = 16_000;
+/** [sessionId, nonce of that voice join, microphone open] */
+export type VoicePeer = [string, string, boolean];
+export interface VoiceSignal {
+  from: string;
+  to: string;
+  fromNonce: string;
+  toNonce: string;
+  type: "offer" | "answer";
+  /** pairs an answer with the offer it replies to */
+  offerId: string;
+  sdp: string;
+}
