@@ -208,6 +208,7 @@ export class MobileControls {
       e.preventDefault();
       if (this.lookPointer !== null) return;
       this.lookPointer = e.pointerId;
+      this.lookZone.classList.add("looking");
       this.lastLook = { x: e.clientX, y: e.clientY };
       try { this.lookZone.setPointerCapture(e.pointerId); } catch {}
     });
@@ -218,7 +219,11 @@ export class MobileControls {
       this.lastLook = { x: e.clientX, y: e.clientY };
       this.onLook(dx, dy);
     });
-    const stop = (e: PointerEvent) => { if (e.pointerId === this.lookPointer) this.lookPointer = null; };
+    const stop = (e: PointerEvent) => {
+      if (e.pointerId !== this.lookPointer) return;
+      this.lookPointer = null;
+      this.lookZone.classList.remove("looking");
+    };
     this.lookZone.addEventListener("pointerup", stop);
     this.lookZone.addEventListener("pointercancel", stop);
     this.lookZone.addEventListener("lostpointercapture", stop);
@@ -227,6 +232,7 @@ export class MobileControls {
   private releaseAll() {
     this.stickPointer = null;
     this.lookPointer = null;
+    this.lookZone.classList.remove("looking");
     this.onMove(0, 0);
     this.setAutoRun(false);
     this.onHold("ShiftLeft", false);

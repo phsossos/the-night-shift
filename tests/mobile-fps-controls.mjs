@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Vector3 } from "three";
 import { PlayerController } from "../src/player/PlayerController.ts";
 
 function tick(player, dt = 0.25) {
@@ -37,7 +38,7 @@ assert.ok(retreat.pos.z > 31, "backward joystick input should override auto-run"
 // With AUTO off and no movement input, the player stays still.
 const stopped = new PlayerController();
 tick(stopped);
-assert.equal(stopped.pos.distanceTo(new (await import("three")).Vector3(0, 0, 31)), 0);
+assert.equal(stopped.pos.distanceTo(new Vector3(0, 0, 31)), 0);
 assert.equal(stopped.running, false);
 
 console.log("Mobile FPS controls: all tests passed.");
