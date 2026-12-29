@@ -1,7 +1,7 @@
 import type { GameData, Language, Settings, TouchControlId } from "../game/GameState";
 import type { MissionView } from "../missions/MissionManager";
 import { Category, itemDef } from "../story/Items";
-import { MobileControls } from "./MobileControls";
+import { CHAPTER1_ONLY, CHAPTER2_ONLY, MobileControls } from "./MobileControls";
 import { RotateGate } from "./RotateGate";
 import { defaultTouchControls } from "../game/GameState";
 import { translateText, translateTree } from "../i18n/Localization";
@@ -268,12 +268,12 @@ export class UI {
   }
 
   // ---------- menus ----------
-  mainMenu(o: { hasSave: boolean; endings: string[]; newGame(): void; cont(): void; multiplayer(): void; settings(): void; credits(): void; exit(): void }) {
+  mainMenu(o: { chapters?(): void; hasSave: boolean; endings: string[]; newGame(): void; cont(): void; multiplayer(): void; settings(): void; credits(): void; exit(): void }) {
     const box = el("div", "menu-col");
     box.append(el("h1", "logo", "THE LAST SHIFT"), el("h2", "chapter", "Chapter 1: The Abandoned Hospital"));
     const cont = button("Continue", o.cont);
     (cont as HTMLButtonElement).disabled = !o.hasSave;
-    box.append(button("New Game", o.newGame), cont, button("Multiplayer", o.multiplayer), button("Settings", o.settings), button("Credits", o.credits), button("Exit", o.exit));
+    box.append(button("New Game", o.newGame), cont, button("Multiplayer", o.multiplayer), ...(o.chapters ? [button("Chapter Selection", o.chapters)] : []), button("Settings", o.settings), button("Credits", o.credits), button("Exit", o.exit));
     const names: Record<string, string> = { bad: "Eternal Convergence", good: "The Way Out" };
     box.append(el("p", "dim", `Endings unlocked: ${o.endings.length}/2 ${o.endings.map((e) => "· " + names[e]).join(" ")}`));
     box.append(el("p", "dim", "WASD move · Mouse look · Shift run · Ctrl/C crouch · Space jump<br>E interact · F flashlight · R reload · Tab/I inventory · Esc pause<br>Headphones recommended."));
@@ -457,10 +457,12 @@ export class UI {
       : "Use the left joystick to move and swipe the right side to turn while running. Tap AUTO to keep moving forward; tap STOP to turn it off."));
     const stage = el("div", "touch-editor-stage");
     stage.append(el("div", "touch-editor-look", this.tr("DRAG HERE TO LOOK")));
-    const ids: TouchControlId[] = ["move", "interact", "flashlight", "crouch", "sprint", "jump", "inventory", "reload", "pause"];
+    const ids: TouchControlId[] = ["move", "interact", "flashlight", "crouch", "sprint", "jump", "inventory", "reload", "pause", "camera", "shutter", "block"];
+    const hide = new Set<TouchControlId>(this.root.classList.contains("chapter2") ? CHAPTER1_ONLY : CHAPTER2_ONLY);
     const labels: Record<TouchControlId, string> = {
       move: this.tr("MOVE"), interact: this.tr("USE"), flashlight: this.tr("LIGHT"), crouch: this.tr("CROUCH"), sprint: "AUTO",
       jump: this.tr("JUMP"), inventory: this.tr("BAG"), reload: this.tr("RELOAD"), pause: "Ⅱ",
+      camera: "CAM", shutter: "SNAP/HIT", block: this.tr("BLOCK"),
     };
     const preview = new Map<TouchControlId, HTMLElement>();
     const place = (id: TouchControlId) => {
@@ -470,7 +472,7 @@ export class UI {
       target.style.left = `${pos.x}%`;
       target.style.top = `${pos.y}%`;
     };
-    for (const id of ids) {
+    for (const id of ids.filter((i) => !hide.has(i))) {
       const item = el("div", id === "move" ? "touch-editor-stick" : "touch-editor-button", labels[id]);
       item.dataset.control = id;
       stage.append(item);

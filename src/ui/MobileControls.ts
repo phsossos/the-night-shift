@@ -1,6 +1,10 @@
 import type { TouchControlId, TouchControlsSettings } from "../game/GameState";
 
-export type TouchAction = "interact" | "flashlight" | "jump" | "inventory" | "reload" | "pause";
+export type TouchAction = "interact" | "flashlight" | "jump" | "inventory" | "reload" | "pause" | "camera" | "shutter";
+
+/** Buttons only Chapter 2 uses, and Chapter 1 buttons it has no use for. */
+export const CHAPTER2_ONLY: TouchControlId[] = ["camera", "shutter", "block"];
+export const CHAPTER1_ONLY: TouchControlId[] = ["jump", "reload"];
 
 const LABELS: Record<Exclude<TouchControlId, "move">, string> = {
   interact: "USE",
@@ -11,6 +15,9 @@ const LABELS: Record<Exclude<TouchControlId, "move">, string> = {
   inventory: "BAG",
   reload: "RELOAD",
   pause: "Ⅱ",
+  camera: "CAM",
+  shutter: "SNAP/HIT",
+  block: "BLOCK",
 };
 
 /** Touch overlay: left virtual stick, right drag-to-look area and configurable action buttons. */
@@ -57,11 +64,18 @@ export class MobileControls {
       this.root.append(b);
       if (id === "sprint") this.bindAutoRunButton(b);
       else if (id === "crouch") this.bindHoldButton(b, "KeyC");
-      else this.bindTapButton(b, id);
+      else if (id === "block") this.bindHoldButton(b, "KeyQ");
+      else this.bindTapButton(b, id as TouchAction);
     }
+    this.setChapter2(false);
     this.bindJoystick();
     this.bindLook();
     this.applyConfig();
+  }
+
+  setChapter2(on: boolean) {
+    for (const id of CHAPTER2_ONLY) this.buttons.get(id)!.hidden = !on;
+    for (const id of CHAPTER1_ONLY) this.buttons.get(id)!.hidden = on;
   }
 
   mount(parent: HTMLElement) { parent.append(this.root); }

@@ -49,7 +49,7 @@ export const SaveManager = {
     const rawTouch = s.mobileControls;
     const touch = { ...defaultTouchControls, ...(rawTouch && typeof rawTouch === "object" ? rawTouch : {}) };
     touch.layout = { ...defaultTouchControls.layout };
-    const ids: TouchControlId[] = ["move", "interact", "flashlight", "crouch", "sprint", "jump", "inventory", "reload", "pause"];
+    const ids: TouchControlId[] = ["move", "interact", "flashlight", "crouch", "sprint", "jump", "inventory", "reload", "pause", "camera", "shutter", "block"];
     for (const id of ids) {
       const p = rawTouch?.layout?.[id];
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {

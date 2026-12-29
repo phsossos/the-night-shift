@@ -1,13 +1,12 @@
 {
-  "name": "the-last-shift",
+  "name": "react-vite-tailwind",
   "private": true,
-  "version": "7.6.1",
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
-    "server": "node server/index.ts"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.11",
@@ -29,8 +28,5 @@
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vite-plugin-singlefile": "2.3.0"
-  },
-  "engines": {
-    "node": ">=22.18.0"
   }
 }

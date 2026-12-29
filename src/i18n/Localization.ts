@@ -9,7 +9,7 @@ const VI: Record<string, string> = {
   "Connection restored.": "Đã khôi phục kết nối.",
   // Menus and settings
   "THE LAST SHIFT": "CA TRỰC CUỐI CÙNG", "Chapter 1: The Abandoned Hospital": "Chương 1: Bệnh viện bỏ hoang",
-  "New Game": "Trò chơi mới", "Continue": "Tiếp tục", "Settings": "Cài đặt", "Credits": "Đội ngũ phát triển", "Exit": "Thoát",
+  "Chapter Selection": "Chọn chương", "BLOCK": "ĐỠ", "New Game": "Trò chơi mới", "Continue": "Tiếp tục", "Settings": "Cài đặt", "Credits": "Đội ngũ phát triển", "Exit": "Thoát",
   "Resume": "Tiếp tục chơi", "Restart Checkpoint": "Chơi lại từ điểm lưu", "Main Menu": "Menu chính", "Back": "Quay lại", "PAUSED": "TẠM DỪNG",
   "SETTINGS": "CÀI ĐẶT", "Graphics quality": "Chất lượng đồ họa", "Resolution": "Độ phân giải", "Resolution sets the target render height. GPU limits and automatic performance scaling may reduce the actual render size.": "Độ phân giải này đặt chiều cao render mục tiêu. Giới hạn GPU và cơ chế tự tối ưu hiệu năng có thể làm giảm độ phân giải thực tế.", "Master volume": "Âm lượng tổng", "Music volume": "Âm lượng nhạc", "SFX volume": "Âm lượng hiệu ứng",
   "Mouse sensitivity": "Độ nhạy chuột", "Field of view": "Góc nhìn (FOV)", "Brightness": "Độ sáng", "Language": "Ngôn ngữ", "English": "Tiếng Anh", "Vietnamese": "Tiếng Việt",

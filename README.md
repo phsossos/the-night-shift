@@ -1,5 +1,7 @@
 # THE LAST SHIFT V7.6 — Chapter 1: The Abandoned Hospital
 
+**Chapter 2 — The Residential Complex:** see [CHAPTER-2.md](CHAPTER-2.md).
+
 Game kinh dị tâm lý góc nhìn thứ nhất, chạy trên Chrome. Three.js + Vite + TypeScript.
 
 ## Bản build

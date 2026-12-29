@@ -143,6 +143,8 @@ export class Game implements Host {
   readonly debug = new URLSearchParams(location.search).has("debug");
   /** tests drive step() themselves */
   manual = false;
+  /** set by the app shell: opens Chapter Selection */
+  onChapters?: () => void;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -543,6 +545,7 @@ export class Game implements Host {
       endings: SaveManager.endings(),
       newGame: () => this.newGame(),
       cont: () => this.loadCheckpoint(),
+      chapters: this.onChapters ?? undefined,
       multiplayer: () => this.openMultiplayer(),
       settings: () => this.openSettings(() => this.showMenu()),
       credits: () => this.ui.credits(() => this.showMenu()),
