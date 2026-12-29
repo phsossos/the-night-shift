@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { Game } from "../game/Game";
 import { Timeline } from "../game/Timeline";
+import { CharacterAnimator } from "../character/CharacterAnimator";
+import { instantiate, loadCharacter } from "../character/CharacterAsset";
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ease = (k: number) => THREE.MathUtils.smoothstep(k, 0, 1);
@@ -189,48 +191,38 @@ export function badEnding(g: Game) {
   return t;
 }
 
-function makeRunner() {
-  const root = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0x2b332e, roughness: 0.9 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0x9a7564, roughness: 0.7 });
-  const part = (r: number, len: number, parent: THREE.Object3D, x: number, y: number, mat = m) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 12), mat);
-    mesh.position.y = -len / 2;
-    mesh.castShadow = true;
-    pivot.add(mesh);
-    parent.add(pivot);
-    return pivot;
-  };
-  const torso = new THREE.Group();
-  torso.position.y = 0.95;
-  root.add(torso);
-  part(0.17, 0.34, torso, 0, 0.5);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 12), skin);
-  head.position.y = 0.76;
-  torso.add(head);
-  const hips = [part(0.085, 0.36, root, -0.11, 0.95), part(0.085, 0.36, root, 0.11, 0.95)];
-  const knees = hips.map((h) => part(0.07, 0.38, h, 0, -0.44));
-  const arms = [part(0.062, 0.26, torso, -0.24, 0.52), part(0.062, 0.26, torso, 0.24, 0.52)];
-  const fore = arms.map((a) => part(0.048, 0.24, a, 0, -0.31));
-  const animate = (t: number) => {
-    torso.rotation.x = 0.22;
-    for (let i = 0; i < 2; i++) {
-      const p = t * 10 + i * Math.PI;
-      hips[i].rotation.x = -Math.sin(p) * 0.85;
-      knees[i].rotation.x = Math.max(0, Math.cos(p)) * 1.5 + 0.15;
-      arms[i].rotation.x = Math.sin(p) * 0.8;
-      fore[i].rotation.x = -1.35;
-    }
-    root.position.y = Math.abs(Math.sin(t * 10)) * 0.07;
-  };
-  return { root, animate };
+interface EndingAvatar {
+  root: THREE.Group;
+  animator: CharacterAnimator;
+}
+
+/** Dispose only per-instance skeleton and animation state; GLB geometry/materials are shared. */
+function disposeEndingAvatar(avatar: EndingAvatar) {
+  avatar.animator.dispose();
+  avatar.root.traverse((o) => {
+    const skinned = o as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton.dispose();
+  });
 }
 
 export function goodEnding(g: Game) {
   const hole = v(14, 0, 27);
-  const runner = makeRunner();
+  // Use the exact explorer.glb template and animation controller used by remote players.
+  // Start loading now so the avatar is ready before the third-person shot begins.
+  let runner: EndingAvatar | null = null;
+  let runnerStarted = false;
+  let runnerDisposed = false;
+  let runnerPoseReady = false;
+  let previousRunnerYaw = 0;
+  void loadCharacter().then((template) => {
+    if (runnerDisposed) return;
+    const root = instantiate(template);
+    root.rotation.order = "YXZ";
+    runner = { root, animator: new CharacterAnimator(root, template) };
+    if (runnerStarted) g.scene.add(root);
+  }).catch(() => {
+    // Keep the ending timeline running if the optional third-person avatar cannot load.
+  });
   const extra = new THREE.Group();
   const darkHole = new THREE.Mesh(new THREE.CircleGeometry(0.52, 28), new THREE.MeshBasicMaterial({ color: 0x010202 }));
   darkHole.rotation.x = -Math.PI / 2;
@@ -265,7 +257,16 @@ export function goodEnding(g: Game) {
   }).flat(), 3));
   extra.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xc8d8ff, size: 1.6, sizeAttenuation: false, fog: false })));
 
-  const t = new Timeline(30, () => { g.scene.remove(extra, runner.root); g.finishEnding("good"); });
+  const t = new Timeline(30, () => {
+    runnerDisposed = true;
+    g.scene.remove(extra);
+    if (runner) {
+      g.scene.remove(runner.root);
+      disposeEndingAvatar(runner);
+      runner = null;
+    }
+    g.finishEnding("good");
+  });
   const say = (s: string, d = 3.5) => g.ui.subtitle(s, d);
   t.at(0, () => { g.hands.play("climb"); g.audio.metal(v(211.6, 1, -40), 0.3); g.ai.despawn(); });
   t.at(1.2, () => g.audio.metal(v(211.6, 2, -40), 0.25));
@@ -282,7 +283,7 @@ export function goodEnding(g: Game) {
   t.at(12.5, () => { g.audio.bang(v(hole.x, 0, hole.z), 1.2); say("—!"); g.player.shake = 1; });
   t.at(13.6, () => { under.intensity = 2.2; g.ai.script(hole.x, hole.z, 0); g.ai.pos.y = -2.12; g.ai.model.root.position.y = -2.12; g.audio.clicks(v(hole.x, 0.3, hole.z)); });
   t.at(15, () => { say("It's right under the grate."); g.audio.shriek(v(hole.x, 0.5, hole.z)); });
-  t.at(17, () => { under.intensity = 0; g.ai.despawn(); g.handsVisible = false; g.scene.add(runner.root); g.audio.siren(); g.player.shake = 0; });
+  t.at(17, () => { under.intensity = 0; g.ai.despawn(); g.handsVisible = false; runnerStarted = true; if (runner) g.scene.add(runner.root); g.audio.siren(); g.player.shake = 0; });
   t.at(22.5, () => say("Somewhere far off, sirens.", 3));
   t.at(25.5, () => { say("On the third floor, someone is standing at the window.", 4); g.audio.stinger(); });
   t.at(29.2, () => g.ui.fade(1));
@@ -305,12 +306,32 @@ export function goodEnding(g: Game) {
       const from = v(13, 0, 25.5), mid = v(1.2, 0, 27), end = v(-1, 0, 39);
       const q = Math.min(1.6, k * 1.6);
       const pos = q < 0.8 ? from.clone().lerp(mid, q / 0.8) : mid.clone().lerp(end, (q - 0.8) / 0.8);
-      const prev = runner.root.position.clone();
-      runner.animate(time);
-      runner.root.position.x = pos.x;
-      runner.root.position.z = pos.z;
-      const dx = pos.x - prev.x, dz = pos.z - prev.z;
-      if (Math.abs(dx) + Math.abs(dz) > 1e-4) runner.root.rotation.y = Math.atan2(dx, dz);
+      const actor = runner;
+      if (runnerStarted && actor) {
+        if (!runnerPoseReady) {
+          actor.root.position.copy(from);
+          runnerPoseReady = true;
+          previousRunnerYaw = actor.root.rotation.y;
+        }
+        const previous = actor.root.position.clone();
+        actor.root.position.set(pos.x, 0, pos.z);
+        const dx = pos.x - previous.x, dz = pos.z - previous.z;
+        const distance = Math.hypot(dx, dz);
+        const yaw = distance > 1e-4 ? Math.atan2(-dx, -dz) : previousRunnerYaw;
+        const angle = Math.atan2(Math.sin(yaw - previousRunnerYaw), Math.cos(yaw - previousRunnerYaw));
+        const turnRate = dt > 1e-4 ? angle / dt : 0;
+        actor.root.rotation.y = yaw;
+        actor.animator.update(dt, {
+          speed: Math.min(5.6, distance / Math.max(dt, 1e-4)),
+          direction: 1,
+          turnRate,
+          crouch: false,
+          height: 0,
+          action: "",
+          downed: false,
+        });
+        previousRunnerYaw = yaw;
+      }
       if (time < 23.5) look(g, v(9 - k * 4, 2.6 + k * 2.4, 36 - k * 2), v(pos.x * 0.6, 1.4 + k * 1.2, pos.z * 0.75));
       else {
         const z = ease((time - 23.5) / 4.5);
