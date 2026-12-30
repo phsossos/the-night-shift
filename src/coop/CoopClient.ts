@@ -12,7 +12,7 @@ import { lineOfSight } from "../enemy/Perception";
 import type { Collider } from "../world/Builder";
 import type { AudioManager } from "../audio/AudioManager";
 import type { Language } from "../game/GameState";
-import { DRAG_GAP, PING_KINDS, PING_MS, REVIVE_RANGE, SHOUT_COOLDOWN_MS, type CoopEvent, type Ping, type PingKind } from "./rules";
+import { DRAG_GAP, DRAG_NOISE_RADIUS, PING_KINDS, PING_MS, REVIVE_RANGE, SHOUT_COOLDOWN_MS, type CoopEvent, type Ping, type PingKind } from "./rules";
 
 export interface CoopHost {
   mp(): Multiplayer | null;
@@ -229,7 +229,11 @@ export class CoopClient {
     };
     mp.onCoopNoise = (n) => {
       // includes our own drag noise: in Chapter 2 each client simulates its own pursuer
-      if (n.zone === this.host.zone()) this.host.noise(new THREE.Vector3(n.x, 0, n.z), n.radius);
+      if (n.zone !== this.host.zone()) return;
+      const at = new THREE.Vector3(n.x, 0, n.z);
+      // the dragging that draws the pursuer is audible to the team as well
+      if (n.radius === DRAG_NOISE_RADIUS) this.host.audio().scrape(at.clone().setY(0.2));
+      this.host.noise(at, n.radius);
     };
   }
 
@@ -247,7 +251,7 @@ export class CoopClient {
         if (e.by === me) { this.holding = false; this.asked = ""; }
         say(`${this.t("cancel")} — ${name(e.who)}`); audio.denied(); break;
       case "revived": say(`${name(e.who)} ${this.t("revived")} ${name(e.by)}`); audio.confirm(); break;
-      case "drag_start": say(`${name(e.by)} ${this.t("dragStart")} ${name(e.who)}`); break;
+      case "drag_start": say(`${name(e.by)} ${this.t("dragStart")} ${name(e.who)}`); audio.cloth(); break;
       case "dragged_safe": say(`${name(e.who)} ${this.t("dragged")}`); audio.confirm(); break;
       case "died": say(`${name(e.who)} ${this.t("died")}`); audio.stinger(); break;
       case "respawned": if (e.who !== me) say(`${name(e.who)} ${this.t("back")}`); break;

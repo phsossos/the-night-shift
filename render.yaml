@@ -13,5 +13,5 @@ services:
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
-        value: 22.18.0
+        value: 22.22.0
       # optional: BLEEDOUT_SECONDS (10-600, default 45), TURN_URL, TURN_USERNAME, TURN_CREDENTIAL (voice chat)

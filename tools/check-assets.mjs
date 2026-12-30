@@ -1,11 +1,11 @@
 /**
- * Asset integrity: every file the game requests exists in public/ with the exact case, every GLB is
- * well formed and self-contained, and (with --url https://host) every one answers 200 with the same size.
+ * Asset integrity checker.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 const src = walk(join(root, "src")).filter((f) => /\.(tsx?|css)$/.test(f)).map((f) => readFileSync(f, "utf8"));
 
@@ -17,7 +17,7 @@ for (const code of src) {
     for (const [, name] of list.matchAll(/"([A-Za-z0-9_]+)"/g)) wanted.add(`/${folder}/${name}.${ext}`);
 }
 
-const present = new Set(walk(join(root, "public")).map((f) => "/" + relative(join(root, "public"), f)));
+const present = new Set(walk(join(root, "public")).map((f) => "/" + relative(join(root, "public"), f).replaceAll("\\", "/")));
 const problems = [];
 function checkGlb(url, data) {
   if (data.readUInt32LE(0) !== 0x46546c67) return problems.push(`${url}: not a binary glTF`);
