@@ -12,7 +12,8 @@
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "check:assets": "node tools/check-assets.mjs",
-    "test": "node --test tests/coop/rules.test.mjs tests/chapter2/story.test.mjs"
+    "test": "node --test tests/coop/rules.test.mjs tests/chapter2/story.test.mjs",
+    "prebuild": "node tools/check-assets.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.21.2",

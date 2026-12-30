@@ -9,6 +9,8 @@ const DELAY = 130;
 const NAME_RANGE = 18;
 /** turns the fallen pose so the head points at whoever is pulling */
 const DRAG_BODY_TURN = Math.PI;
+/** length of the grab motion when a drag begins */
+const GRAB_SECONDS = 0.7;
 
 interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number; zone: string }
 
@@ -22,6 +24,8 @@ export class RemotePlayer {
   linked: { x: number; z: number } | null = null;
   private bodyYaw = 0;
   private animDt = 0;
+  private grab = 0;
+  private wasDragging = false;
   private frame = 0;
   private buf: Sample[] = [];
   private tag: THREE.Sprite;
@@ -125,9 +129,13 @@ export class RemotePlayer {
     // phone mode: distant teammates animate less often
     this.animDt += dt;
     const skip = perf.mobile && camera.position.distanceTo(this.root.position) > MOBILE.animationRange && ++this.frame % 3 !== 0;
+    // bend down and take hold the moment a drag starts (the clip plays once)
+    if (p.dragging && !this.wasDragging) this.grab = GRAB_SECONDS;
+    this.wasDragging = !!p.dragging;
+    this.grab = p.dragging ? Math.max(0, this.grab - dt) : 0;
     if (!skip) this.animator.update(this.animDt, {
       speed: downed ? 0 : this.speed, direction: p.dragging || forward < -0.002 ? -1 : 1, turnRate,
-      crouch: p.crouch || !!p.dragging, height: y, action: p.reviver || p.dragger ? "" : p.action, downed,
+      crouch: p.crouch || !!p.dragging, height: y, action: this.grab > 0 ? "pickup" : p.reviver || p.dragger ? "" : p.action, downed,
     });
     if (!skip) this.animDt = 0;
     this.root.updateMatrixWorld(true);
