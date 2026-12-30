@@ -38,9 +38,8 @@
   ],
   "exclude": [
     "node_modules",
-    "server",
+    "tools",
     "tests",
-    "vite.config.ts",
     "src/utils/cn.ts"
   ]
 }

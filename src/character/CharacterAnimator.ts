@@ -33,6 +33,8 @@ export class CharacterAnimator {
   private lastHeight = 0;
   private lastAction: ActionName = "";
   private wasDowned = false;
+  /** seconds left of getting up: the fall played backwards */
+  private rising = 0;
   private speeds: Record<string, number>;
 
   constructor(root: THREE.Object3D, template: CharacterTemplate) {
@@ -69,13 +71,27 @@ export class CharacterAnimator {
       this.restart("land");
     }
     this.landing = Math.max(0, this.landing - dt);
-    if (m.downed && !this.wasDowned) this.restart("downed");
+    const fall = this.actions.get("downed")!;
+    if (m.downed && !this.wasDowned) {
+      this.rising = 0;
+      fall.timeScale = 1;
+      this.restart("downed");
+    } else if (!m.downed && this.wasDowned) {
+      this.rising = fall.getClip().duration;
+      fall.paused = false;
+      fall.timeScale = -1;
+      fall.time = fall.getClip().duration;
+    }
     this.wasDowned = m.downed;
+    this.rising = Math.max(0, this.rising - dt);
     if (m.action !== this.lastAction && (m.action === "interact" || m.action === "pickup")) this.restart(m.action);
     this.lastAction = m.action;
 
     let fade = 9;
     if (m.downed) {
+      this.state = "downed";
+      want.downed = 1;
+    } else if (this.rising > 0) {
       this.state = "downed";
       want.downed = 1;
     } else if (airborne) {

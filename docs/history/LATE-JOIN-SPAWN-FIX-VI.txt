@@ -1,0 +1,24 @@
+THE LAST SHIFT V7.6.1 - SUA LOI SPAWN NGUOI VAO PHONG MUON
+
+THAY DOI
+- Nguoi choi dau tien con trong phong la moc spawn cua phong.
+- Nguoi vao sau xuat hien tai vi tri, khu vuc va huong nhin moi nhat cua moc spawn.
+- Neu nguoi choi dau tien roi phong, nguoi vao som tiep theo con lai se tro thanh moc spawn.
+- Hoi checkpoint trong co-op giu diem spawn da duoc server cap khi tham gia phong.
+- Bo sung kiem thu nguoi thu ba vao phong sau khi nguoi dau tien da di chuyen xuong tang ham.
+
+CAP NHAT LEN GITHUB
+1. Giai nen goi source.
+2. Copy de len cac tep/th muc vao repository the-night-shift hien tai.
+3. Giu lai thu muc .git cua repository (khong xoa .git).
+4. Commit va Push len nhanh main.
+
+TRIEN KHAI
+- Render: neu Blueprint dang bat Auto Deploy, server se tu deploy lai sau khi push.
+- Netlify: can co site duoc ket noi voi repository nay va dung netlify.toml. Khi push, Netlify se chay npm ci --include=dev va npm run build.
+- Neu Netlify dang dung deploy thu cong, can ket noi site voi GitHub hoac tao mot deploy moi sau khi build; goi nay la source, khong phai dist da bien dich san.
+
+KIEM TRA
+- Da kiem tra cu phap cac tep TypeScript thay doi bang TypeScript transpile.
+- Da kiem tra cu phap server/index.ts va tests/multiplayer.cjs.
+- Chua chay duoc npm build hay Playwright integration test trong moi truong tao goi nay: may hien tai la Node 22.16.0 trong khi project yeu cau >=22.18.0 va khong co node_modules.

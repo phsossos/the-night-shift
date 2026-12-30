@@ -1,9 +1,17 @@
+# PRODUCTION. One long-running Node process serves the game, its assets and the co-op API (/api/mp).
+# Co-op rooms live in that process's memory: never run more than one instance.
 services:
   - type: web
     name: the-night-shift
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm ci && npm run build
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
+    healthCheckPath: /api/health
     autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22.18.0
+      # optional: BLEEDOUT_SECONDS (10-600, default 45), TURN_URL, TURN_USERNAME, TURN_CREDENTIAL (voice chat)

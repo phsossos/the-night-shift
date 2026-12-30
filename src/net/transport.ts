@@ -7,10 +7,18 @@ import type { NetPlayer } from "./protocol";
 const POLL_MS = 60;
 const TIMEOUT_MS = 8000;
 /** only the newest of these is worth sending */
-const LATEST_ONLY = new Set(["update", "entity:state", "world:request", "entity:request", "ch2:request", "voice:set"]);
+const LATEST_ONLY = new Set(["update", "entity:state", "world:request", "entity:request", "ch2:request", "voice:set", "coop:body"]);
 
 type PlayerRow = NetPlayer & { toJSON(): NetPlayer };
 type Payload = Record<string, unknown>;
+
+/** AbortSignal.timeout is missing on phones older than iOS 16 */
+function timeoutSignal(ms: number) {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
 
 async function post(op: string, body: Payload, keepalive = false) {
   const res = await fetch(`/api/mp/${op}`, {
@@ -19,7 +27,7 @@ async function post(op: string, body: Payload, keepalive = false) {
     body: JSON.stringify(body),
     cache: "no-store",
     keepalive,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: timeoutSignal(TIMEOUT_MS),
   });
   return { status: res.status, data: await res.json() };
 }

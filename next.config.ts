@@ -5,4 +5,7 @@ const nextConfig: NextConfig = { reactStrictMode: false };
 
 export default nextConfig;
 
-import('@opennextjs/cloudflare').then(m => m.initOpenNextCloudflareForDev());
+// only `next dev` needs the Workers bindings shim; build and start must not depend on it
+if (process.env.NODE_ENV === "development") {
+  void import("@opennextjs/cloudflare").then((m) => m.initOpenNextCloudflareForDev());
+}

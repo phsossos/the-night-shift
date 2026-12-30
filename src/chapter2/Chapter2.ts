@@ -11,6 +11,7 @@ import { defaultTouchControls, type Settings } from "../game/GameState";
 import { SaveManager } from "../save/SaveManager";
 import { Timeline } from "../game/Timeline";
 import { loadMaterials } from "../world/Materials";
+import { PORTRAIT_PHONE_QUERY } from "../ui/RotateGate";
 import { HandRig } from "../player/HandRig";
 import { PlayerController } from "../player/PlayerController";
 import { NavGrid } from "../enemy/Navigation";
@@ -34,6 +35,8 @@ import {
 } from "./story";
 import { Store } from "./save";
 import { Multiplayer } from "../net/Multiplayer";
+import { CoopClient } from "../coop/CoopClient";
+import { MOBILE, applyMaterialBudget, cullSmall, mobilePixelRatio, perf, renderDirect } from "../graphics/quality";
 import { emptyCh2Shared, mergeCh2Shared, type Ch2Shared, type PlayerUpdate } from "../net/protocol";
 
 export type Mode = "LOADING" | "MENU" | "PLAY" | "HIDE" | "CINE" | "MODAL" | "PAUSE" | "DEAD" | "ENDING";
@@ -117,6 +120,7 @@ export class Chapter2 {
   private mpReady = false;
   private mpClock = 0;
   private remoteDoors: Record<string, string> = {};
+  private coop: CoopClient;
 
   constructor(container: HTMLElement, onExit: () => void, mp: Multiplayer | null = null) {
     this.mp = mp;
@@ -147,6 +151,27 @@ export class Chapter2 {
       strike: () => this.struck(),
       footstep: (run) => this.sound.audio.monsterStep(this.killer.pos.clone(), run),
     });
+    this.coop = new CoopClient({
+      mp: () => (this.mpReady ? this.mp : null),
+      container,
+      camera: this.camera,
+      player: this.player,
+      audio: () => this.sound.audio,
+      language: () => this.settings.language,
+      touch: () => navigator.maxTouchPoints > 0,
+      zone: () => this.data.zone,
+      colliders: () => this.level?.colliders ?? [],
+      playing: () => this.mode === "PLAY",
+      chatOpen: () => this.ui.isChatOpen,
+      flashlightOn: () => this.hands.flashlight.on && this.data.inv.includes("torch"),
+      threatPos: () => (this.killer.active ? this.killer.pos : null),
+      stagger: (sec) => this.killer.stun(sec, this.player.pos),
+      noise: (pos, radius) => this.noise(pos, radius),
+      onDown: () => this.coopDown(),
+      onRise: () => { this.handsVisible = true; },
+      onDeath: () => this.die(),
+      toast: (msg) => this.ui.toast(msg),
+    });
   }
 
   t(key: string) {
@@ -162,7 +187,7 @@ export class Chapter2 {
   // ------------------------------------------------------------ boot
   async init() {
     this.ui.loading(0, this.t("loading"));
-    this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low", powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low" && this.settings.quality !== "mobile", powerPreference: "high-performance" });
     const r = this.renderer;
     r.domElement.className = "view";
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -173,7 +198,9 @@ export class Chapter2 {
     if (this.disposed) return;
     addMaterials();
     await loadModels((p) => this.ui.loading(0.3 + p * 0.3, this.t("loading")));
-    this.character = await loadCharacter();
+    // the chapter must still start if the protagonist model cannot be fetched
+    const character = await loadCharacter().catch((err) => { console.error("Protagonist model failed to load", err); return null; });
+    if (character) this.character = character;
     await loadPeople((p) => this.ui.loading(0.6 + p * 0.1, this.t("loading")));
     try {
       await this.hands.load();
@@ -213,7 +240,7 @@ export class Chapter2 {
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 90 });
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.04;
-    const n = this.settings.quality === "low" ? 6 : 10;
+    const n = this.settings.quality === "low" || this.settings.quality === "mobile" ? 6 : 10;
     for (let i = 0; i < n; i++) {
       const p = new THREE.PointLight(0xffffff, 0, 10, 1.5);
       this.pool.push(p);
@@ -252,6 +279,7 @@ export class Chapter2 {
 
   dispose() {
     this.disposed = true;
+    this.coop.dispose();
     this.mp?.detach();
     this.mp?.leave();
     this.mp = null;
@@ -278,9 +306,23 @@ export class Chapter2 {
     if (!this.renderer) return;
     this.camera.fov = s.fov;
     this.renderer.toneMappingExposure = 1.15 * s.brightness;
-    this.bloom.enabled = s.quality !== "low";
-    waterUniforms.uDetail.value = s.quality === "low" ? 0 : s.quality === "medium" ? 1 : 2;
-    this.renderer.shadowMap.enabled = s.quality !== "low";
+    const mobile = s.quality === "mobile";
+    perf.mobile = mobile;
+    this.bloom.enabled = s.quality !== "low" && !mobile;
+    waterUniforms.uDetail.value = s.quality === "low" || mobile ? 0 : s.quality === "medium" ? 1 : 2;
+    const shadows = s.quality !== "low" && !mobile;
+    const recompile = this.renderer.shadowMap.enabled !== shadows;
+    this.renderer.shadowMap.enabled = shadows;
+    this.pool.forEach((l, i) => (l.visible = !mobile || i < MOBILE.lamps.ch2));
+    this.camera.far = mobile ? MOBILE.far.ch2 : 420;
+    this.camera.updateProjectionMatrix();
+    applyMaterialBudget([this.scene, this.hands.scene], mobile, recompile);
+    this.cullT = 0;
+    if (!mobile) for (const l of Object.values(this.levels ?? {})) cullSmall(l.group, this.camera.position, false);
+    // thin out the drizzle
+    this.scene.traverse((o) => {
+      if (o.name === "drizzle") (o as THREE.LineSegments).geometry.setDrawRange(0, mobile ? Math.floor((o as THREE.LineSegments).geometry.getAttribute("position").count / 8) * 2 : Infinity);
+    });
     if (this.ao) this.ao.enabled = s.quality === "high";
     this.resize();
   }
@@ -289,10 +331,12 @@ export class Chapter2 {
     const w = this.container.clientWidth || innerWidth, h = this.container.clientHeight || innerHeight;
     const target = { "4k": 2160, "2k": 1440, "1080p": 1080, "720p": 720 }[this.settings.resolution];
     let ratio = Math.min(devicePixelRatio || 1, Math.max(1, target / h), target / h < 1 ? target / h : 2);
-    if (this.settings.quality === "low") ratio = Math.min(ratio, 0.75);
+    if (this.settings.quality === "mobile") ratio = mobilePixelRatio();
+    else if (this.settings.quality === "low") ratio = Math.min(ratio, 0.75);
     else if (this.settings.quality === "medium") ratio = Math.min(ratio, 1.25);
-    this.renderer.setPixelRatio(Math.max(0.5, ratio));
-    this.composer.setPixelRatio(Math.max(0.5, ratio));
+    const floor = this.settings.quality === "mobile" ? MOBILE.minRenderScale : 0.5;
+    this.renderer.setPixelRatio(Math.max(floor, ratio));
+    this.composer.setPixelRatio(Math.max(floor, ratio));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
@@ -304,6 +348,8 @@ export class Chapter2 {
     const signal = this.abort.signal;
     const touch = () => navigator.maxTouchPoints > 0;
     addEventListener("resize", () => this.resize(), { signal });
+    // the rotate prompt covers the screen, so the game must not keep running behind it
+    matchMedia(PORTRAIT_PHONE_QUERY).addEventListener("change", (e) => { if (e.matches) this.pause(); }, { signal });
     addEventListener("keydown", (e) => this.keydown(e), { signal });
     addEventListener("keyup", (e) => {
       this.player.keys.delete(e.code);
@@ -501,7 +547,7 @@ export class Chapter2 {
     mp.update(dt, this.camera, this.data.zone, (): PlayerUpdate => ({
       x: p.pos.x, z: p.pos.z, y: p.height, yaw: p.yaw, pitch: p.pitch, zone: this.data.zone,
       crouch: p.crouching, running: p.running, flashlight: this.hands.flashlight.on && this.data.inv.includes("torch"),
-      action: "", downed: this.mode === "DEAD", hidden: this.mode === "HIDE" || cinematic,
+      action: this.coop.isReviving ? "kneel" : "", downed: this.mode === "DEAD", hidden: this.mode === "HIDE" || cinematic, danger: this.coop.danger,
     }));
     if ((this.mpClock += dt) < 0.25) return;
     this.mpClock = 0;
@@ -583,8 +629,9 @@ export class Chapter2 {
       row(label, i);
     };
     select("language", "language", [["en", "English"], ["vi", "Tiếng Việt"]]);
-    select("quality", "quality", [["low", this.t("low")], ["medium", this.t("medium")], ["high", this.t("high")]]);
+    select("quality", "quality", [["mobile", this.settings.language === "vi" ? "Điện thoại / Siêu thấp" : "Mobile / Ultra Low"], ["low", this.t("low")], ["medium", this.t("medium")], ["high", this.t("high")]]);
     select("resolution", "resolution", [["720p", "720p"], ["1080p", "1080p"], ["2k", "1440p"], ["4k", "2160p"]]);
+    p.append(el("p", "dim quality-note", s.language === "vi" ? "Chế độ Điện thoại ưu tiên hiệu năng và pin." : "Mobile mode puts performance and battery life first."));
     range("brightness", "brightness", 0.6, 1.8, 0.05);
     range("flashPower", "flashPower", 0.4, 1.8, 0.1);
     range("master", "master", 0, 1, 0.05);
@@ -664,6 +711,8 @@ export class Chapter2 {
   }
 
   continueGame() {
+    if (this.mp && this.coop.isDown) return this.resume();
+    if (this.mp) this.coop.respawn();
     this.sound.init();
     // in co-op the checkpoint lives in memory and never overwrites the solo save
     const d = this.mp ? structuredClone(this.mpCheckpoint) : Store.load();
@@ -914,7 +963,7 @@ export class Chapter2 {
 
   interact() {
     const a = this.focus;
-    if (!a || this.camOn || !this.isActive(a)) return;
+    if (!a || this.camOn || this.coop.blocksInteract || !this.isActive(a)) return;
     this.hands.play(this.level.doors[a.id] ? "door" : "reach", { target: a.pos.clone() });
     this.use(a.id);
   }
@@ -1137,6 +1186,7 @@ export class Chapter2 {
 
   // ------------------------------------------------------------ camera
   toggleCamera() {
+    if (this.coop.isDown || this.coop.isDragging) return;
     if (this.mode !== "PLAY") return;
     if (!this.data.inv.includes("camera")) return this.toast("needCamera");
     this.camOn = !this.camOn;
@@ -1146,6 +1196,7 @@ export class Chapter2 {
 
   /** left click / SHOOT button: photograph while the camera is up, otherwise swing */
   primary() {
+    if (this.coop.isDown || this.coop.isDragging) return;
     if (this.camOn) this.capture();
     else this.attack();
   }
@@ -1202,6 +1253,7 @@ export class Chapter2 {
   }
 
   openJournal() {
+    if (this.coop.isDown || this.coop.isDragging) return;
     if (this.mode !== "PLAY") return;
     const d = this.data;
     const p = el("div", "panel c2-journal");
@@ -1280,8 +1332,23 @@ export class Chapter2 {
     }
   }
 
+  private coopDown() {
+    if (this.hiding) this.leaveHide();
+    if (this.mode === "MODAL" || this.mode === "PAUSE") this.resume();
+    this.camOn = this.blocking = false;
+    this.handsVisible = false;
+    this.player.keys.clear();
+    this.player.shake = 1.2;
+    this.sound.audio.stinger();
+    // he moves on: the team gets a window to reach her
+    this.killer.despawn();
+    this.killerBody.root.visible = false;
+    this.killerDelay = 14;
+  }
+
   private struck() {
     const p = this.player;
+    if (this.coop.isDown) return;
     if (this.blocking && this.guard > 0 && !this.hiding) {
       this.guard = Math.max(0, this.guard - (this.data.weapon ? 45 : 70));
       this.killer.stun(this.data.weapon ? 2.6 : 1.3, p.pos);
@@ -1293,6 +1360,13 @@ export class Chapter2 {
     p.shake = 1.2;
     this.damageEl.style.opacity = "1";
     if (this.hiding) this.leaveHide();
+    if (this.mp) {
+      // co-op: the room keeps HP and decides when she goes down
+      this.coop.hurt(60);
+      this.hurtT = 1.5;
+      this.killer.stun(1.4, p.pos);
+      return this.toast("hurt");
+    }
     if (this.hurtT > 0) return this.die();
     this.hurtT = 40;
     this.killer.stun(1.4, p.pos);
@@ -1487,9 +1561,13 @@ export class Chapter2 {
   }
 
   // ------------------------------------------------------------ frame
-  private loop = () => {
+  private lastFrameAt = 0;
+  private cullT = 0;
+  private loop = (timestamp = 0) => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
+    if (perf.mobile && timestamp - this.lastFrameAt < MOBILE.frameMs - 4) return;
+    this.lastFrameAt = timestamp;
     const dt = Math.min(0.05, this.clock.getDelta());
     if (this.manual) return;
     this.step(dt);
@@ -1500,6 +1578,7 @@ export class Chapter2 {
     const mode = this.mode;
     this.ui.mobileControls.setVisible(this.settings.mobileControls.enabled && (mode === "PLAY" || mode === "HIDE"));
     this.ui.tick(dt);
+    this.coop.update(dt);
     this.coopUpdate(dt);
     this.skipBtn.classList.toggle("hidden", mode !== "CINE" || (this.cine?.duration ?? 0) < 2);
     if (mode === "PAUSE" || mode === "MODAL" || mode === "LOADING") return;
@@ -1552,7 +1631,7 @@ export class Chapter2 {
         if (this.killerDelay <= 0 && this.spawnKiller()) this.sound.audio.doorCreak(this.killer.pos.clone().setY(1), true);
         else if (this.killerDelay <= 0) this.killerDelay = 3;
       }
-      this.killer.update(dt, { pos: this.player.pos, eye: this.player.eye, crouching: this.player.crouching, flashlight: this.hands.flashlight.on && this.data.inv.includes("torch"), hidden: !!this.hiding });
+      this.killer.update(dt, { pos: this.player.pos, eye: this.player.eye, crouching: this.player.crouching, flashlight: this.hands.flashlight.on && this.data.inv.includes("torch"), hidden: !!this.hiding || this.coop.isDown });
     }
     if (this.killer.active) {
       const k = this.killer;
@@ -1601,6 +1680,10 @@ export class Chapter2 {
     else if (l.id === "depths" && mode === "HIDE") for (const c of this.hunt.all) c.update(dt, this.time);
     this.wade(dt);
     this.updateLights(dt);
+    if (perf.mobile && (this.cullT -= dt) <= 0) {
+      this.cullT = 0.5;
+      cullSmall(l.group, this.camera.position, true);
+    }
     this.updateView(dt);
   }
 
@@ -1730,7 +1813,7 @@ export class Chapter2 {
     f.light.intensity *= this.settings.flashPower * 0.55;
 
     // HUD
-    this.focus = this.mode === "PLAY" && !this.camOn ? this.findFocus() : null;
+    this.focus = this.mode === "PLAY" && !this.camOn && !this.coop.blocksInteract ? this.findFocus() : null;
     if (this.mode === "HIDE") this.ui.setPrompt("", this.t("leaveHide"));
     else if (this.focus) {
       const a = this.focus, door = this.level.doors[a.id];
@@ -1780,7 +1863,8 @@ export class Chapter2 {
 
   render() {
     if (!this.composer || !this.level) return;
-    this.composer.render();
+    if (this.settings.quality === "mobile") renderDirect(this.renderer, this.scene, this.camera, this.handPass.enabled ? this.hands.scene : null);
+    else this.composer.render();
     if (this.pendingShot) this.grabThumb();
   }
 

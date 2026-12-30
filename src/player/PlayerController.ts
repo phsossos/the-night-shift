@@ -2,6 +2,8 @@ import * as THREE from "three";
 import type { Collider } from "../world/Builder";
 
 export const RADIUS = 0.3;
+/** movement multiplier while hauling a downed teammate */
+const DRAG_SPEED_SCALE = 0.55;
 
 /** Push a circle out of every active collider that overlaps its height band. */
 export function resolveCircle(p: THREE.Vector3, r: number, cols: Collider[], feet = 0, ignoreLeaf = false) {
@@ -48,6 +50,10 @@ export class PlayerController {
   keys = new Set<string>();
   /** Normalized mobile joystick input: x = strafe, y = forward/back. */
   touchMove = new THREE.Vector2();
+  /** co-op: lying on the floor, able only to look around */
+  downed = false;
+  /** co-op: hauling a teammate */
+  dragging = false;
   /** FPS-style forward auto-run, toggled by the mobile AUTO button. */
   autoRun = false;
   onStep: (run: boolean, crouch: boolean) => void = () => {};
@@ -68,6 +74,7 @@ export class PlayerController {
 
   update(dt: number, cols: Collider[], control: boolean, water: boolean) {
     const k = this.keys;
+    if (this.downed) control = false;
     const move = new THREE.Vector3();
     if (control) {
       if (k.has("KeyW") || k.has("ArrowUp")) move.z -= 1;
@@ -84,12 +91,13 @@ export class PlayerController {
     let inputLength = move.length();
     const moving = inputLength > 0.08;
     this.crouching = control && (k.has("ControlLeft") || k.has("ControlRight") || k.has("KeyC"));
-    this.running = moving && !this.crouching && !this.exhausted && (this.autoRun || k.has("ShiftLeft") || k.has("ShiftRight"));
+    this.running = moving && !this.crouching && !this.dragging && !this.exhausted && (this.autoRun || k.has("ShiftLeft") || k.has("ShiftRight"));
     this.stamina = THREE.MathUtils.clamp(this.stamina + dt * (this.running ? -1 / 7.5 : moving ? 0.11 : 0.22), 0, 1);
     if (this.stamina <= 0) this.exhausted = true;
     if (this.stamina > 0.3) this.exhausted = false;
     let max = this.crouching ? 1.15 : this.running ? 4.5 : 2.35;
     if (water) max *= 0.78;
+    if (this.dragging) max *= DRAG_SPEED_SCALE;
     if (inputLength > 1) {
       move.multiplyScalar(1 / inputLength);
       inputLength = 1;
@@ -99,7 +107,7 @@ export class PlayerController {
     // quick acceleration and braking: weight without ice-skating
     this.vel.lerp(move, 1 - Math.exp(-(moving ? 9 : 14) * dt));
 
-    if (control && k.has("Space") && this.jumpY === 0 && !this.crouching) this.vy = 3.6;
+    if (control && !this.dragging && k.has("Space") && this.jumpY === 0 && !this.crouching) this.vy = 3.6;
     this.vy -= 11 * dt;
     this.jumpY = Math.max(0, this.jumpY + this.vy * dt);
     if (this.jumpY === 0) this.vy = 0;
@@ -116,7 +124,7 @@ export class PlayerController {
       this.stepPhase += this.speed * dt * (this.running ? 2.1 : 2.55);
       if (Math.floor(this.stepPhase / Math.PI) !== prev) this.onStep(this.running, this.crouching);
     }
-    this.eye += ((this.crouching ? 1.05 : 1.66) - this.eye) * Math.min(1, dt * 9);
+    this.eye += ((this.downed ? 0.42 : this.crouching ? 1.05 : this.dragging ? 1.4 : 1.66) - this.eye) * Math.min(1, dt * 9);
   }
 
   applyCamera(cam: THREE.PerspectiveCamera, t: number, reduce: boolean) {
@@ -127,6 +135,6 @@ export class PlayerController {
     cam.position.x += Math.cos(this.yaw) * side;
     cam.position.z -= Math.sin(this.yaw) * side;
     const s = this.shake * fx;
-    cam.rotation.set(this.pitch + (Math.random() - 0.5) * s * 0.05, this.yaw + (Math.random() - 0.5) * s * 0.05, Math.cos(this.stepPhase) * 0.004 * bob + (Math.random() - 0.5) * s * 0.03, "YXZ");
+    cam.rotation.set(this.pitch + (Math.random() - 0.5) * s * 0.05, this.yaw + (Math.random() - 0.5) * s * 0.05, Math.cos(this.stepPhase) * 0.004 * bob + (Math.random() - 0.5) * s * 0.03 + (this.downed ? 0.32 : 0), "YXZ");
   }
 }

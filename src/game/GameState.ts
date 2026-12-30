@@ -67,7 +67,7 @@ export type Language = "en" | "vi";
 export interface Settings {
   language: Language;
   questHints: boolean;
-  quality: "low" | "medium" | "high";
+  quality: "mobile" | "low" | "medium" | "high";
   resolution: "4k" | "2k" | "1080p" | "720p";
   master: number;
   music: number;

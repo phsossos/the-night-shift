@@ -26,6 +26,8 @@ import { UI, el } from "../ui/UI";
 import { cameraPuzzle, codePuzzle, generatorPuzzle } from "../puzzles/Puzzles";
 import { itemDef } from "../story/Items";
 import { Multiplayer } from "../net/Multiplayer";
+import { CoopClient } from "../coop/CoopClient";
+import { MOBILE, applyMaterialBudget, cullSmall, isLowPowerTouchDevice, mobilePixelRatio, perf, renderDirect } from "../graphics/quality";
 import { disposeCharacterAsset } from "../character/CharacterAsset";
 import { ActionName, ENTITY_SYNC_HZ, EntitySnapshot, PlayerUpdate, SharedWorldState } from "../net/protocol";
 
@@ -89,6 +91,11 @@ export class Game implements Host {
   /** the whole room moves on: the host swaps in Chapter 2 and keeps this connection */
   onAdvance: ((mp: Multiplayer) => void) | null = null;
   private handedOff = false;
+  private coop!: CoopClient;
+  private liteFx = el("div", "lite-fx");
+  private cullT = 0;
+  /** after a player is downed it loses interest for a while, leaving room for a rescue */
+  private entityCalm = 0;
   private goodEndingRunning = false;
   private advanceTimer = 0;
   /** co-op progress lives in memory so it never overwrites the single-player save */
@@ -149,6 +156,8 @@ export class Game implements Host {
   manual = false;
   /** set by the app shell: opens Chapter Selection */
   onChapters?: () => void;
+  /** set by the app shell: starts Chapter 2 after the good ending (single player) */
+  onNextChapter?: () => void;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -199,6 +208,31 @@ export class Game implements Host {
       this.ui.toast(status === "reconnecting" ? "Connection interrupted — reconnecting…" : "Connection restored.");
     };
     this.mp.onChapterAdvance = () => this.startTeamEnding();
+    const game = this;
+    this.coop = new CoopClient({
+      mp: () => (game.mpWorldReady ? game.mp : null),
+      container,
+      camera: this.camera,
+      player: this.player,
+      audio: () => game.audio,
+      language: () => game.settings.language,
+      touch: () => game.isTouchDevice(),
+      zone: () => game.data.zone,
+      colliders: () => game.world.zones[game.data.zone].colliders,
+      playing: () => game.mode === "PLAYING",
+      chatOpen: () => game.ui.isChatOpen,
+      flashlightOn: () => game.flashlight.on && game.data.battery > 0,
+      threatPos: () => (game.ai.model.root.visible ? game.ai.pos : null),
+      get stagger() {
+        return game.mp.entityAuthority ? (sec: number) => game.ai.stun(sec) : null;
+      },
+      // the room forwards co-op noise to whoever simulates the entity
+      noise: () => {},
+      onDown: () => game.coopDown(),
+      onRise: () => game.coopRise(),
+      onDeath: () => game.coopDeath(),
+      toast: (msg) => game.ui.toast(msg),
+    });
     this.mp.onEntityOwner = () => this.refreshEntityAuthority();
     this.mp.onEntitySpawningDisabled = (disabled) => this.applyEntitySpawningDisabled(disabled);
     this.mp.onChatHistory = (messages) => {
@@ -222,8 +256,12 @@ export class Game implements Host {
         this.audio.shriek(this.ai.pos.clone().setY(2));
         this.audio.stinger();
         this.ui.subtitle(event.targetId === this.mp.sessionId ? "It sees me!" : "It has spotted someone.", 2);
-      } else if (event.event === "catch" && event.targetId === this.mp.sessionId) {
-        this.caught();
+      } else if (event.event === "catch") {
+        // the room has already put the victim down; the entity backs off
+        if (this.mp.entityAuthority) {
+          this.entityCalm = 7;
+          this.ai.disengage();
+        }
       } else if (event.event === "hide" && this.mp.entityAuthority && typeof event.x === "number" && typeof event.z === "number") {
         this.ai.playerHidAt(new THREE.Vector3(event.x, 0, event.z), event.targetId);
       }
@@ -256,7 +294,7 @@ export class Game implements Host {
   async init() {
     this.ui.loading(0, "Loading textures…");
     try {
-      this.renderer = new THREE.WebGLRenderer({ antialias: !this.isLowPowerTouchDevice(), powerPreference: "high-performance" });
+      this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "mobile" && !this.isLowPowerTouchDevice(), powerPreference: "high-performance" });
     } catch {
       this.ui.open("loading", el("div", "panel center", "<h2>WebGL 2 is required</h2><p>Enable hardware acceleration in Chrome and reload.</p>"));
       return;
@@ -268,6 +306,7 @@ export class Game implements Host {
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.prepend(r.domElement);
+    r.domElement.after(this.liteFx);
     await loadMaterials((p) => this.ui.loading(p * 0.6, "Loading textures…"));
     if (this.disposed) return;
     this.ui.loading(0.65, "Rigging hands…");
@@ -333,9 +372,7 @@ export class Game implements Host {
     this.bindInput();
     this.applySettings();
     this.showMenu();
-    // The single-file web build uses a small compatibility runtime for language
-    // switching and physical sign repainting. Expose only the active game instance
-    // so that runtime can attach; this is not a debug-only feature.
+    // handle for the browser tests
     (window as any).__tls = this;
     document.addEventListener("visibilitychange", () => {
       this.questHintLastWallTime = performance.now();
@@ -346,6 +383,8 @@ export class Game implements Host {
   dispose() {
     this.disposed = true;
     clearTimeout(this.advanceTimer);
+    this.coop.dispose();
+    this.audio.stopVoice();
     if (this.handedOff) this.mp.detach();
     else this.mp.leave();
     disposeCharacterAsset();
@@ -364,6 +403,8 @@ export class Game implements Host {
     const touch = this.isTouchDevice();
     const lowPower = this.isLowPowerTouchDevice();
     const q = lowPower && s.quality === "high" ? "medium" : s.quality;
+    const mobile = q === "mobile";
+    perf.mobile = mobile;
     this.basePixelRatio = this.resolutionPixelRatio();
     this.adaptivePixelScale = 1;
     this.frameCostMs = 16.7;
@@ -372,7 +413,8 @@ export class Game implements Host {
 
     const shadow = this.hands.flashlight.light.shadow;
     const size = q === "low" ? 512 : q === "medium" ? (touch ? 512 : 1024) : (touch ? 1024 : 2048);
-    const shadowsOn = !(touch && q === "low");
+    const shadowsOn = !mobile && !(touch && q === "low");
+    const recompile = r.shadowMap.enabled !== shadowsOn;
     r.shadowMap.enabled = shadowsOn;
     this.hands.flashlight.light.castShadow = shadowsOn;
     if (shadow.mapSize.x !== size) {
@@ -380,7 +422,13 @@ export class Game implements Host {
       shadow.map?.dispose();
       shadow.map = null;
     }
-    this.bloom.enabled = q !== "low";
+    this.bloom.enabled = q !== "low" && !mobile;
+    this.pool.forEach((l, i) => (l.visible = !mobile || i < MOBILE.lamps.ch1));
+    this.camera.far = mobile ? MOBILE.far.ch1 : 120;
+    applyMaterialBudget([this.scene, this.hands.scene], mobile, recompile);
+    this.liteFx.classList.toggle("on", mobile);
+    this.cullT = 0;
+    if (!mobile && this.world) for (const z of Object.values(this.world.zones)) cullSmall(z.group, this.camera.position, false);
     if (q === "high" && !this.ao) {
       try {
         this.ao = new GTAOPass(this.scene, this.camera);
@@ -410,6 +458,7 @@ export class Game implements Host {
   }
 
   private resolutionPixelRatio() {
+    if (this.settings.quality === "mobile") return mobilePixelRatio();
     const targetHeight: Record<Settings["resolution"], number> = { "4k": 2160, "2k": 1440, "1080p": 1080, "720p": 720 };
     const cssWidth = this.container.clientWidth || window.innerWidth || 1;
     const cssHeight = this.container.clientHeight || window.innerHeight || 1;
@@ -421,10 +470,14 @@ export class Game implements Host {
     return Math.max(0.5, Math.min(requestedRatio, hardwareRatio));
   }
 
+  private ratioFloor() {
+    return this.settings.quality === "mobile" ? MOBILE.minRenderScale * Math.min(devicePixelRatio || 1, 1) : 0.55;
+  }
+
   private resize() {
     const w = this.container.clientWidth || innerWidth, h = this.container.clientHeight || innerHeight;
     this.basePixelRatio = this.resolutionPixelRatio();
-    const ratio = Math.max(0.55, this.basePixelRatio * this.adaptivePixelScale);
+    const ratio = Math.max(this.ratioFloor(), this.basePixelRatio * this.adaptivePixelScale);
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.camera.aspect = w / h;
@@ -555,6 +608,10 @@ export class Game implements Host {
     this.ui.showHud(false);
     this.ui.mainMenu({
       hasSave: !!SaveManager.loadGame(),
+      // a suggestion only: nothing changes unless the player taps it
+      phoneTip: this.settings.quality !== "mobile" && isLowPowerTouchDevice()
+        ? () => { this.settings.quality = "mobile"; this.applySettings(); this.showMenu(); }
+        : undefined,
       endings: SaveManager.endings(),
       newGame: () => this.newGame(),
       cont: () => this.loadCheckpoint(),
@@ -678,7 +735,7 @@ export class Game implements Host {
 
   private entitySenses(): Senses[] {
     const senses: Senses[] = [];
-    if (this.data.zone === this.entityZone) {
+    if (this.data.zone === this.entityZone && !this.coop.isDown && this.mode !== "GAME_OVER") {
       senses.push({
         playerId: this.mp.sessionId || "local",
         playerPos: this.player.pos.clone(),
@@ -692,7 +749,7 @@ export class Game implements Host {
     }
     if (this.mp.active) {
       for (const { id, player } of this.mp.teamPlayers) {
-        if (id === this.mp.sessionId || !player.connected || player.downed || player.zone !== this.entityZone) continue;
+        if (id === this.mp.sessionId || !player.connected || player.cond !== "up" || player.zone !== this.entityZone) continue;
         const aim = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, "YXZ"));
         senses.push({
           playerId: id,
@@ -713,6 +770,7 @@ export class Game implements Host {
         aim: new THREE.Vector3(0, 0, -1), hidden: true,
       });
     }
+    if (this.entityCalm > 0) for (const s of senses) { s.hidden = true; s.flashlight = false; }
     return senses;
   }
 
@@ -799,7 +857,8 @@ export class Game implements Host {
     return {
       x: this.player.pos.x, z: this.player.pos.z, y: this.player.height, yaw: this.player.yaw, pitch: this.player.pitch,
       zone: this.data.zone, crouch: this.player.crouching, flashlight: this.flashlight.on && this.data.battery > 0,
-      action, running: this.player.running, downed: this.mode === "GAME_OVER" || h === "death", hidden: this.mode === "HIDING" || (!!this.cine && h !== "death"),
+      action: this.coop.isReviving ? "kneel" : action, running: this.player.running, downed: this.mode === "GAME_OVER" || h === "death", hidden: this.mode === "HIDING" || (!!this.cine && h !== "death"),
+      danger: this.coop.danger,
     };
   }
 
@@ -851,6 +910,9 @@ export class Game implements Host {
   }
 
   loadCheckpoint() {
+    // restarting is not a way out of the downed state
+    if (this.mp.active && this.coop.isDown) return this.resume();
+    if (this.mp.active) this.coop.respawn();
     this.audio.init();
     let d = SaveManager.loadGame();
     if (this.mp.active && this.mpCheckpoint) {
@@ -895,7 +957,7 @@ export class Game implements Host {
   }
 
   private openInventory() {
-    if (this.hands.busy) return;
+    if (this.hands.busy || this.coop.isDown || this.coop.isDragging) return;
     this.mode = "INVENTORY";
     this.unlock();
     this.ui.inventory(this.data, () => this.resume(), (id) => this.playTape(id));
@@ -936,7 +998,11 @@ export class Game implements Host {
       this.advanceTimer = window.setTimeout(() => this.handOff(), 3500);
       return;
     }
-    this.ui.ending(kind, { replay: () => this.newGame(), menu: () => this.showMenu() });
+    this.ui.ending(kind, {
+      replay: () => this.newGame(),
+      menu: () => this.showMenu(),
+      next: kind === "good" && this.onNextChapter ? () => this.onNextChapter?.() : undefined,
+    });
   }
 
   // ---------------- world services ----------------
@@ -1145,7 +1211,7 @@ export class Game implements Host {
 
   interact() {
     const it = this.focus;
-    if (!it || this.hands.busy || this.approach || !it.active()) return;
+    if (this.coop.blocksInteract || !it || this.hands.busy || this.approach || !it.active()) return;
     if (it.id.startsWith("lk_")) return it.use();
     let anim = it.anim;
     if (it.id === "valve" && !this.data.flags.valve_mounted) anim = "reach";
@@ -1178,6 +1244,7 @@ export class Game implements Host {
   }
 
   private reload() {
+    if (this.coop.isDown || this.coop.isDragging) return;
     const i = this.data.inv.findIndex((x) => x.startsWith("battery"));
     if (i < 0) return this.ui.toast("No spare batteries.");
     if (this.hands.busy || this.data.battery > 90) return;
@@ -1255,6 +1322,7 @@ export class Game implements Host {
     this.player.keys.clear();
     this.player.shake = 0;
     this.data.flags.escaped = true;
+    this.player.downed = this.player.dragging = false;
     this.mode = "CUTSCENE";
     this.ui.showHud(false);
     this.cine = goodEnding(this);
@@ -1266,6 +1334,40 @@ export class Game implements Host {
     this.handedOff = true;
     this.mp.detach();
     this.onAdvance(this.mp);
+  }
+
+  // ---------------- co-op survival ----------------
+  private coopDown() {
+    if (this.hiding) {
+      this.hiding.locker.target = 1;
+      this.player.pos.copy(this.hiding.locker.outside);
+      this.hiding = null;
+    }
+    if (this.mode === "INVENTORY" || this.mode === "PUZZLE" || this.mode === "HIDING") {
+      this.ui.close();
+      this.keypadPress = null;
+      this.lastDoc = null;
+      this.mode = "PLAYING";
+      this.lock();
+    }
+    this.approach = null;
+    this.hands.stop();
+    this.handsVisible = false;
+    this.player.keys.clear();
+    this.player.shake = 1;
+  }
+
+  private coopRise() {
+    this.handsVisible = true;
+    this.hands.stop();
+  }
+
+  private coopDeath() {
+    this.ui.close();
+    this.approach = this.hiding = null;
+    this.handsVisible = true;
+    this.hands.stop();
+    this.gameOver();
   }
 
   private caught() {
@@ -1429,6 +1531,8 @@ export class Game implements Host {
   private loop = (timestamp: number) => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
+    // phone mode runs at 30 FPS to save battery and avoid thermal throttling
+    if (perf.mobile && timestamp - this.lastFrameAt < MOBILE.frameMs - 4) return;
     const interval = this.lastFrameAt ? Math.min(100, timestamp - this.lastFrameAt) : 16.7;
     this.lastFrameAt = timestamp;
     // Frame interval reflects the complete frame and browser scheduling, not just JS submission time.
@@ -1452,6 +1556,8 @@ export class Game implements Host {
     // the network keeps running while a local menu is open: team mates do not freeze
     // cutscenes show one character only: nobody else may walk into (or block) the shot
     this.mp.cinematic = !!this.cine || this.mode === "CUTSCENE" || this.mode === "ENDING";
+    this.entityCalm = Math.max(0, this.entityCalm - dt);
+    this.coop.update(dt);
     this.mp.update(dt, this.camera, this.data.zone, () => this.localUpdate(), () => this.sharedWorldSnapshot());
     this.refreshEntityAuthority();
     if (m === "PAUSED" || m === "INVENTORY" || m === "PUZZLE") {
@@ -1583,6 +1689,10 @@ export class Game implements Host {
     this.world.update(dt, this.time, this.data.zone);
     if (this.hands.current === "valve") this.world.refs.wheel.rotation.z -= dt * 1.6;
     this.updateLights(dt, this.camera.position);
+    if (perf.mobile && (this.cullT -= dt) <= 0) {
+      this.cullT = 0.5;
+      cullSmall(this.world.zones[this.data.zone].group, this.camera.position, true);
+    }
     const beam = new THREE.Ray(this.camera.position, this.forward()), hit = new THREE.Vector3(), box = new THREE.Box3();
     let reach = Math.max(0.2, this.camera.position.y) / Math.max(0.05, -beam.direction.y);
     for (const c of this.world.zones[this.data.zone].colliders) {
@@ -1606,7 +1716,7 @@ export class Game implements Host {
     this.handPass.enabled = this.hands.ready && this.handsVisible && this.mode !== "MENU" && (this.mode !== "HIDING" || this.hands.busy) && this.mode !== "ENDING";
 
     // focus & HUD
-    this.focus = this.mode === "PLAYING" && !this.hands.busy ? this.findFocus() : null;
+    this.focus = this.mode === "PLAYING" && !this.hands.busy && !this.coop.blocksInteract ? this.findFocus() : null;
     if (this.focus) this.ui.setPrompt(this.focus.name(), this.focus.prompt());
     else if (this.mode === "HIDING") this.ui.setPrompt("HIDDEN", this.ai.leak > 0 ? "IT SEES THE LIGHT — PRESS F!" : this.flashlight.on ? "Press F — turn your light OFF · E to step out" : "Stay still · E to step out");
     else this.ui.setPrompt("", "");
@@ -1683,16 +1793,26 @@ export class Game implements Host {
     u.distort.value = this.distort * k;
     u.damage.value = this.damage;
     u.grain.value = this.settings.reduceFx ? 0.015 : this.settings.quality === "low" ? 0.025 : 0.045;
-    this.composer.render();
+    if (this.settings.quality === "mobile") {
+      // post-processing is replaced by a CSS vignette that still carries damage and distortion
+      renderDirect(this.renderer, this.scene, this.camera, this.handPass.enabled ? this.hands.scene : null);
+      this.liteFx.style.setProperty("--damage", String(Math.min(1, this.damage)));
+      this.renderer.domElement.style.transform = this.distort * k > 0.02
+        ? `translate(${Math.sin(this.time * 9) * this.distort * k * 14}px, ${Math.cos(this.time * 7) * this.distort * k * 10}px) scale(${1 + this.distort * k * 0.12})`
+        : "";
+    } else {
+      this.renderer.domElement.style.transform = "";
+      this.composer.render();
+    }
 
     // Slow, hysteresis-based dynamic resolution targets a stable ~30+ FPS on phones.
     if (this.adaptiveClock >= 2200) {
       this.adaptiveClock = 0;
       const previous = this.adaptivePixelScale;
-      if (this.frameCostMs > 36) this.adaptivePixelScale = Math.max(0.62, previous - 0.06);
-      else if (this.frameCostMs < 24) this.adaptivePixelScale = Math.min(1, previous + 0.025);
+      if (this.frameCostMs > (perf.mobile ? 42 : 36)) this.adaptivePixelScale = Math.max(0.62, previous - 0.06);
+      else if (this.frameCostMs < (perf.mobile ? 35 : 24)) this.adaptivePixelScale = Math.min(1, previous + 0.025);
       if (Math.abs(previous - this.adaptivePixelScale) >= 0.04) {
-        const ratio = Math.max(0.55, this.basePixelRatio * this.adaptivePixelScale);
+        const ratio = Math.max(this.ratioFloor(), this.basePixelRatio * this.adaptivePixelScale);
         this.renderer.setPixelRatio(ratio);
         this.composer.setPixelRatio(ratio);
         this.resize();

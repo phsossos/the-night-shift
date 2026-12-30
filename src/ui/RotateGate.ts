@@ -1,6 +1,6 @@
 import type { Language } from "../game/GameState";
 
-/** Phones held upright. Keep in sync with the .rotate-gate media query in index.css. */
+/** Phones held upright. Keep in sync with the .rotate-gate media query in app/globals.css. */
 export const PORTRAIT_PHONE_QUERY = "(orientation: portrait) and (pointer: coarse) and (max-width: 600px)";
 
 const TEXT = {

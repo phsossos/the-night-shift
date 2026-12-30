@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 export const URL_ = "http://localhost:4173/?debug";
 
 export async function serve() {
-  const p = spawn("npx", ["vite", "preview", "--port", "4173", "--strictPort"], { stdio: "ignore", detached: true });
+  const p = spawn("npx", ["next", "start", "-p", "4173"], { stdio: "ignore", detached: true });
   for (let i = 0; i < 80; i++) {
     try { if ((await fetch("http://localhost:4173/")).ok) break; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 250));
@@ -17,6 +17,8 @@ export async function serve() {
 export async function launch({ width = 960, height = 540, touch = false } = {}) {
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+  // the assertions read English labels; the game defaults to Vietnamese
+  await context.addInitScript(() => { if (!localStorage.getItem("tls.settings")) localStorage.setItem("tls.settings", JSON.stringify({ language: "en" })); });
   const page = await context.newPage();
   const errors = [], warnings = new Map();
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));

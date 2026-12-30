@@ -73,6 +73,20 @@ export class EntityAI {
     this.sync();
   }
 
+  /** co-op: after putting somebody down it walks away instead of standing over the body */
+  disengage() {
+    if (!this.active) return;
+    this.detect = 0;
+    this.sawHide = null;
+    this.path = [];
+    this.set("RETURN");
+  }
+
+  /** co-op: a torch held in its face while somebody is being revived */
+  stun(sec: number) {
+    if (this.chasing) this.stagger = Math.max(this.stagger, sec);
+  }
+
   despawn() {
     if (!this.authority) return;
     this.state = "DORMANT";

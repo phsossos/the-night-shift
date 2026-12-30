@@ -7,7 +7,7 @@ import { Gaze, rotateWorld, type Looker } from "./npc";
 export class Human implements Looker {
   root = new THREE.Group();
   body: THREE.Group;
-  private anim: CharacterAnimator;
+  private anim: CharacterAnimator | null = null;
   speed = 0;
   crouch = false;
   downed = false;
@@ -18,7 +18,13 @@ export class Human implements Looker {
   private clock = Math.random() * 10;
   private raise = 0;
 
-  constructor(t: CharacterTemplate) {
+  constructor(t: CharacterTemplate | undefined) {
+    if (!t) {
+      // model unavailable: the scene plays without her body instead of failing
+      this.body = new THREE.Group();
+      this.root.add(this.body);
+      return;
+    }
     this.body = instantiate(t);
     this.root.add(this.body);
     const head = this.bone("Head");
@@ -52,7 +58,7 @@ export class Human implements Looker {
   }
   update(dt: number) {
     this.clock += dt;
-    this.anim.update(dt, { speed: this.speed, direction: 1, turnRate: 0, crouch: this.crouch, height: 0, action: this.action, downed: this.downed });
+    this.anim?.update(dt, { speed: this.speed, direction: 1, turnRate: 0, crouch: this.crouch, height: 0, action: this.action, downed: this.downed });
     this.talkT = Math.max(0, this.talkT - dt);
     this.nodT = Math.max(0, this.nodT - dt);
     const head = this.bone("Head");

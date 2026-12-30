@@ -7,6 +7,7 @@ import {
   type DoorState, type NetPlayer, type PlayerUpdate, type SharedWorldState, type EntitySnapshot, type ChatMessage, MAX_CHAT_MESSAGE_LENGTH,
   MAX_SDP_LENGTH, type VoicePeer, type VoiceSignal,
 } from "@/net/protocol";
+import { CoopRules, freshCoop } from "@/server/coop";
 
 type Handler = (client: Client, payload: any) => void;
 
@@ -54,6 +55,15 @@ export class ShiftRoom {
   private chatLastSent = new Map<string, number>();
   private voice = new Map<string, { nonce: string; mic: boolean }>();
 
+  readonly coop = new CoopRules({
+    players: this.state.players,
+    lastSeen: (id) => this.clients.get(id)?.lastSeen ?? 0,
+    broadcast: (type, payload) => this.broadcast(type, payload),
+    entityNoise: (n) => {
+      if (this.chapter === 1) this.clients.get(this.entityOwner)?.send("entity:noise", { playerId: n.from, x: n.x, z: n.z, zone: n.zone, radius: n.radius });
+    },
+  });
+
   private voiceRoster(): VoicePeer[] {
     return [...this.voice].map(([id, v]) => [id, v.nonce, v.mic]);
   }
@@ -76,20 +86,33 @@ export class ShiftRoom {
     this.onMessage("update", (client: Client, m: Partial<PlayerUpdate>) => {
       const p = this.state.players.get(client.sessionId);
       if (!p || !m || typeof m !== "object") return;
+      p.yaw = num(m.yaw, -Math.PI * 4, Math.PI * 4, p.yaw);
+      p.pitch = num(m.pitch, -1.6, 1.6, 0);
+      p.flashlight = m.flashlight === true;
+      p.danger = m.danger === true;
+      // A downed body stays where it fell; only a teammate dragging it can move it.
+      if (p.cond === "downed") return;
       p.x = num(m.x, -500, 500, p.x);
       p.z = num(m.z, -500, 500, p.z);
       p.y = num(m.y, 0, 3, 0);
-      p.yaw = num(m.yaw, -Math.PI * 4, Math.PI * 4, p.yaw);
-      p.pitch = num(m.pitch, -1.6, 1.6, 0);
       const zone = m.zone;
       if (zone && ((ZONE_NAMES as readonly string[]).includes(zone) || (CH2_ZONES as string[]).includes(zone))) p.zone = zone;
       p.action = ACTION_NAMES.includes(m.action!) ? m.action! : "";
       p.crouch = m.crouch === true;
       p.running = m.running === true;
-      p.flashlight = m.flashlight === true;
-      p.downed = m.downed === true;
       p.hidden = m.hidden === true;
     });
+
+    // Clients may only hurt themselves (their own pursuer, their own screen).
+    this.onMessage("coop:hurt", (client: Client, raw: { amount?: unknown }) => this.coop.damage(client.sessionId, num(raw?.amount, 0, 100, 0)));
+    this.onMessage("coop:revive", (client: Client, raw: { target?: unknown }) => { this.coop.startRevive(client.sessionId, String(raw?.target ?? "")); });
+    this.onMessage("coop:revive:stop", (client: Client) => this.coop.stopRevive(client.sessionId));
+    this.onMessage("coop:drag", (client: Client, raw: { target?: unknown }) => { this.coop.startDrag(client.sessionId, String(raw?.target ?? "")); });
+    this.onMessage("coop:drag:stop", (client: Client) => this.coop.stopDrag(client.sessionId));
+    this.onMessage("coop:body", (client: Client, raw: { x?: unknown; z?: unknown }) => this.coop.moveBody(client.sessionId, raw?.x, raw?.z));
+    this.onMessage("coop:respawn", (client: Client) => this.coop.respawn(client.sessionId));
+    this.onMessage("coop:ping", (client: Client, raw: { kind?: unknown; x?: unknown; z?: unknown }) => this.coop.ping(client.sessionId, raw?.kind, raw?.x, raw?.z));
+    this.onMessage("coop:shout", (client: Client) => this.coop.shout(client.sessionId));
 
     this.onMessage("chapter:advance", (client: Client) => {
       if (!this.state.players.has(client.sessionId) || this.chapter !== 1) return;
@@ -97,6 +120,7 @@ export class ShiftRoom {
       if (!this.sharedWorld.flags.drained && !this.sharedWorld.flags.escaped) return;
       this.chapter = 2;
       this.entityState = emptyEntitySnapshot();
+      this.coop.reset();
       this.broadcast("chapter:advance");
     });
 
@@ -249,6 +273,8 @@ export class ShiftRoom {
         return;
       }
       if (client.sessionId !== this.entityOwner) return;
+      // being caught knocks a player down; the room applies it so the victim cannot ignore it
+      if (event === "catch") this.coop.damage(targetId, 100);
       if (event === "spot" || event === "catch") this.broadcast("entity:event", { event, targetId });
     });
 
@@ -299,7 +325,7 @@ export class ShiftRoom {
     const p: NetPlayer = {
       name: name || `Explorer ${slot + 1}`, slot, connected: true,
       x: spawnX, y: 0, z: spawnZ, yaw: spawnYaw, pitch: spawnPitch,
-      zone: spawnZone, action: "", crouch: false, running: false, flashlight: true, downed: false, hidden: false,
+      zone: spawnZone, action: "", crouch: false, running: false, flashlight: true, downed: false, hidden: false, ...freshCoop(),
     };
     this.state.players.set(client.sessionId, p);
     this.joinOrder.push(client.sessionId);
@@ -316,6 +342,8 @@ export class ShiftRoom {
   onDrop(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (p) p.connected = false;
+    this.coop.stopRevive(client.sessionId);
+    this.coop.stopDrag(client.sessionId);
     this.chooseEntityOwner();
   }
 
@@ -332,6 +360,7 @@ export class ShiftRoom {
   }
 
   onLeave(client: Client) {
+    this.coop.remove(client.sessionId);
     this.clients.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.joinOrder = this.joinOrder.filter((id) => id !== client.sessionId);

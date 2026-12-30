@@ -1,18 +1,61 @@
 # THE LAST SHIFT — Ca trực cuối cùng
 
-Game kinh dị sinh tồn 3D (Three.js) chạy trên Next.js. Chơi đơn hoặc chơi chung tối đa 4 người.
+3D psychological survival horror (Three.js on Next.js). Single player or co-op for up to 4. No database: progress is saved in the browser (`localStorage`).
 
-## Chơi chung
-- Menu chính → **Chơi nhiều người** → nhập tên và cùng một mã phòng.
-- Một người đạt **kết thúc tốt** ở Chương 1 → cả phòng xem đoạn kết rồi cùng sang Chương 2.
-- Vào phòng muộn khi phòng đã ở Chương 2 → vào thẳng Chương 2.
-- Chương 2 đồng bộ: vị trí đồng đội, trò chuyện, tiến trình nhiệm vụ, vật phẩm, bằng chứng, manh mối, cửa.
-  Riêng từng người: máu, vũ khí, quái vật truy đuổi, đoạn cắt cảnh và kết thúc.
-- Trong đoạn cắt cảnh, đồng đội được ẩn đi.
+## Which URL to open
 
-## Chạy và triển khai
-`npm run build && npm start`. Máy chủ phòng nằm ngay trong ứng dụng (`/api/mp`), không cần máy chủ WebSocket riêng.
-Phòng được giữ trong bộ nhớ, nên hãy triển khai **một tiến trình chạy liên tục** (ví dụ Render Web Service),
-không dùng nền tảng serverless/nhiều bản sao (Netlify, Vercel).
+| URL | What works |
+|---|---|
+| **https://the-night-shift-q1xg.onrender.com** (production) | Everything, including multiplayer |
+| https://the-night-shift.dream123phong.workers.dev (optional mirror) | Single player only; multiplayer shows a message pointing to Render |
 
-Ghi công tài nguyên: `ASSET_CREDITS.md`.
+Saves and settings belong to each URL separately (browser storage is per origin).
+
+## Architecture
+
+One long-running Node process (`next start`) serves the page, the static assets (`public/assets`, `public/models`, `public/people`) and the co-op API `/api/mp/[op]` (HTTP polling, **not** WebSocket). Rooms are in memory (`src/server/rooms.ts`), so run exactly one instance; a restart or redeploy ends active rooms. Voice chat is peer-to-peer WebRTC signalled through the same API.
+
+The room decides HP, downed state, bleed-out, revive and drag (`src/server/coop.ts`). Positions and the pursuer are simulated by clients (Chapter 1: one elected client; Chapter 2: each client), as before; this is not cheat-proof.
+
+## Deploy
+
+**Render (production, `render.yaml`)**: New → Blueprint → pick this repository → Deploy. For an existing service set Build `npm ci --include=dev && npm run build`, Start `npm start`, Health check `/api/health`, 1 instance, `NODE_VERSION=22.18.0`. The free plan sleeps when idle; the first visit can take about a minute.
+
+Optional variables: `BLEEDOUT_SECONDS` (10–600, default 45), `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL`.
+
+**Cloudflare mirror (optional)**: `npm run deploy` (OpenNext, `wrangler.jsonc`).
+
+## Co-op survival
+
+| Desktop | Touch | Action |
+|---|---|---|
+| hold E | hold REVIVE | revive a downed teammate (5 s) |
+| X | DRAG / LET GO | drag a downed teammate |
+| Z, then 1–5 or click | PING | enemy, need help, safe place, item, objective (8 s, teammates only) |
+| H | SHOUT | loud distraction (20 s cooldown) |
+| E while down | HELP! | call for help |
+
+- At 0 HP you are downed for 45 s. Revive restores 50 HP (70 in a safe area) and gives 4 s of protection. Releasing, moving away, taking damage or disconnecting cancels it.
+- Chapter 1: being caught downs you. Chapter 2: two blows (60 damage each). HP regenerates after 20 s without damage.
+- Dragging is slow, blocks attacks and interactions, stays inside one area, and makes noise.
+- Cover: while someone is reviving, another player's torch on the pursuer (within 9 m) holds it for 2 s, every 12 s at most.
+- If nobody is left standing, bleed-out drops to 5 s. Death returns you to your checkpoint.
+
+**Safe areas** (bleed-out at half speed): outside the hospital gate, the basement security room, the foot of the sewer ladder; Chapter 2 office, flat, courtyard, stairwell, and the stair/lift landings of the lobby, floors 7/12 and car park. Coordinates: `src/coop/rules.ts`.
+
+## Graphics
+
+Settings → Graphics quality: **Mobile / Ultra Low**, Low, Medium, High. Phone mode renders at 0.62 of CSS resolution (adapts down to 0.5), caps at 30 FPS, turns off shadows and post-processing (vignette and damage tint become CSS), uses fewer lamps, 512 px textures and culls small distant objects. It is suggested on weak touch devices and never applied automatically. Antialiasing changes on the next chapter load.
+
+## Tests
+
+```bash
+npm ci && npm run build && npm run typecheck && npm run lint
+node tools/check-assets.mjs                      # add --url https://host to check a deployment
+node --test tests/coop/rules.test.mjs tests/chapter2/story.test.mjs
+# browser suites (set PLAYWRIGHT_DIR to a folder with playwright installed)
+npx next start -p 3000 & node tests/coop/e2e.mjs solo|coop|mobile
+node tests/chapter2/e2e.mjs                      # also ui, gameplay, clipping, ch1-smoke (start their own server)
+```
+
+Credits: `ASSET_CREDITS.md`. Old patch notes and retired tests: `docs/history/`.

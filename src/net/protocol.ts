@@ -1,5 +1,6 @@
 /** Shared by the browser client and the /api/mp room. Plain constants, types and pure helpers only. */
 import type { Zone2 } from "../chapter2/story";
+import type { Condition } from "../coop/rules";
 export const MAX_PLAYERS = 4;
 export const SEND_HZ = 20;
 export const WORLD_SYNC_HZ = 4;
@@ -63,6 +64,8 @@ export interface PlayerUpdate {
   action: ActionName;
   downed: boolean;
   hidden: boolean;
+  /** this player's own pursuer is close (shown to teammates as "in danger") */
+  danger?: boolean;
 }
 
 export interface JoinSpawn {
@@ -78,6 +81,19 @@ export interface NetPlayer extends PlayerUpdate {
   /** 0..MAX_PLAYERS-1, decides colour and badge */
   slot: number;
   connected: boolean;
+  // ---- owned by the room, never taken from a client update ----
+  hp: number;
+  cond: Condition;
+  /** seconds of bleed-out left */
+  bleed: number;
+  /** 0..1 revive progress */
+  revive: number;
+  reviver: string;
+  /** who is dragging this player */
+  dragger: string;
+  /** whom this player is dragging */
+  dragging: string;
+  safe: boolean;
 }
 
 /** Shared progression. Deltas are sent by clients; the server merges and rebroadcasts the canonical snapshot. */

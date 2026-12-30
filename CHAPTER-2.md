@@ -35,7 +35,7 @@ Run one at a time: the browser suites use software WebGL and are heavy.
 ```bash
 npm run build
 node --test tests/chapter2/story.test.mjs
-npm i -D playwright && npx playwright install chromium   # or set PLAYWRIGHT_DIR
+# set PLAYWRIGHT_DIR to a folder with playwright installed
 node tests/chapter2/e2e.mjs   # full playthrough + four endings
 node tests/chapter2/ui.mjs    # reachability, keyboard, touch, layouts, Vietnamese
 ```
@@ -56,7 +56,7 @@ node tests/chapter2/ui.mjs    # reachability, keyboard, touch, layouts, Vietname
 - No recorded voice acting: mouths move to a procedural envelope, not to phonemes.
 - The protagonist keeps the Chapter 1 explorer rig: head tracking and arm gestures, but no facial animation.
 - Vehicles and creatures are generated in code; they are not scanned or hand-sculpted models.
-- No KTX2 or distance LOD. The single-file build grew from 11.0 MB to about 17.5 MB, and all characters load with the chapter.
+- No KTX2 or mesh LOD (phone mode culls small distant objects).
 - Tested only on headless Chromium with software rendering; no frame rate was measured on a GPU or phone.
 
 ## Last verified results

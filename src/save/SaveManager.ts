@@ -43,7 +43,7 @@ export const SaveManager = {
       if (k === "mobileControls") continue;
       if (typeof s[k] === typeof out[k]) out[k] = s[k];
     }
-    if (!["low", "medium", "high"].includes(out.quality)) out.quality = "medium";
+    if (!["mobile", "low", "medium", "high"].includes(out.quality)) out.quality = "medium";
     if (!["4k", "2k", "1080p", "720p"].includes(out.resolution)) out.resolution = "1080p";
     out.uiScale = Math.max(0.6, Math.min(1.2, Number(out.uiScale) || 1));
     const rawTouch = s.mobileControls;

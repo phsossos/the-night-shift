@@ -17,6 +17,10 @@ const MAX_BODY = 128_000;
 
 export async function POST(request: Request, { params }: { params: Promise<{ op: string }> }) {
   const { op } = await params;
+  // Rooms live in one process's memory. Workers run many isolates, so rooms there would split apart.
+  if (globalThis.navigator?.userAgent === "Cloudflare-Workers") {
+    return Response.json({ error: `Multiplayer runs on ${process.env.NEXT_PUBLIC_MULTIPLAYER_HOME || "https://the-night-shift-q1xg.onrender.com"} — open the game there.` }, { status: 503 });
+  }
   let body: Record<string, unknown>;
   try {
     const text = await request.text();
@@ -64,5 +68,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ op:
       if (Array.isArray(message) && typeof message[0] === "string") room.dispatch(client, message[0], message[1]);
     }
   }
+  room.coop.tick();
   return Response.json({ chapter: room.chapter, players: [...room.state.players], events: client.queue });
 }

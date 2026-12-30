@@ -9,6 +9,7 @@ import {
   ChatMessage, MAX_CHAT_MESSAGE_LENGTH, emptyEntitySnapshot, emptySharedWorld,
   Ch2Shared, emptyCh2Shared, mergeCh2Shared,
 } from "./protocol";
+import type { CoopEvent, CoopNoise, Ping } from "../coop/rules";
 import type { JoinSpawn } from "./protocol";
 
 const safeKey = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9_]{1,48}$/.test(v) && !["__proto__", "prototype", "constructor"].includes(v);
@@ -87,6 +88,9 @@ export class Multiplayer {
   onChatMessage: (message: ChatMessage) => void = () => {};
   /** somebody in the room finished Chapter 1 the good way */
   onChapterAdvance: () => void = () => {};
+  onCoopEvent: (event: CoopEvent) => void = () => {};
+  onPing: (ping: Ping) => void = () => {};
+  onCoopNoise: (noise: CoopNoise) => void = () => {};
   onCh2State: (state: Ch2Shared) => void = () => {};
   ch2State = emptyCh2Shared();
   private ch2Sent = emptyCh2Shared();
@@ -125,6 +129,13 @@ export class Multiplayer {
   get latestEntityState() {
     return cloneEntitySnapshot(this.entityState);
   }
+  /** the room's view of this player */
+  get self(): NetPlayer | null {
+    return this.room?.state.players.get(this.sessionId)?.toJSON() ?? null;
+  }
+  send(type: string, payload?: unknown) {
+    this.room?.send(type, payload);
+  }
   get teamPlayers(): Array<{ id: string; player: NetPlayer }> {
     const out: Array<{ id: string; player: NetPlayer }> = [];
     this.room?.state.players.forEach((p, id) => {
@@ -156,13 +167,17 @@ export class Multiplayer {
     this.entityState = emptyEntitySnapshot();
     this.entitySpawningDisabled = false;
     this.entitySendAt = 0;
-    this.template = await loadCharacter();
+    // a missing character model must not lock players out of co-op
+    this.template = await loadCharacter().catch((err) => { console.error("Character model failed to load", err); return null; });
     const room = await HttpRoom.join(name, code.trim() || "night");
     // Attach message listeners immediately: the room snapshot can arrive before its first state patch.
     const voice = new VoiceChat((type, payload) => room.send(type, payload), room.sessionId, room.iceServers);
     room.onMessage("voice:roster", (raw: unknown) => voice.handleRoster(raw));
     room.onMessage("voice:signal", (raw: unknown) => void voice.handleSignal(raw));
     room.onMessage("chapter:advance", () => this.onChapterAdvance());
+    room.onMessage("coop:event", (raw: unknown) => this.onCoopEvent(raw as CoopEvent));
+    room.onMessage("coop:ping", (raw: unknown) => this.onPing(raw as Ping));
+    room.onMessage("coop:noise", (raw: unknown) => this.onCoopNoise(raw as CoopNoise));
     room.onMessage("ch2:state", (raw: unknown) => {
       const next = emptyCh2Shared();
       mergeCh2Shared(next, raw);
@@ -311,7 +326,10 @@ export class Multiplayer {
         this.remotes.set(id, r);
         this.group.add(r.root);
       }
-      r.push(p.toJSON() as NetPlayer, now);
+      const row = p.toJSON() as NetPlayer;
+      r.push(row, now);
+      const other = state.players.get(row.dragging || row.dragger);
+      r.linked = other ? { x: other.x, z: other.z } : null;
     });
     for (const [id, r] of this.remotes)
       if (!seen.has(id)) {
@@ -381,7 +399,7 @@ export class Multiplayer {
   }
 
   async attach() {
-    this.template = await loadCharacter();
+    this.template = await loadCharacter().catch((err) => { console.error("Character model failed to load", err); return null; });
     for (const l of this.lights) l.visible = true;
   }
 

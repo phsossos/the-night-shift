@@ -2,10 +2,13 @@ import * as THREE from "three";
 import { CharacterTemplate, instantiate } from "../character/CharacterAsset";
 import { CharacterAnimator } from "../character/CharacterAnimator";
 import { NetPlayer, SLOT_BADGES, SLOT_COLORS } from "./protocol";
+import { MOBILE, perf } from "../graphics/quality";
 
 /** remote players are drawn this far in the past, so there are always two samples to blend */
 const DELAY = 130;
 const NAME_RANGE = 18;
+/** turns the fallen pose so the head points at whoever is pulling */
+const DRAG_BODY_TURN = Math.PI;
 
 interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number; zone: string }
 
@@ -15,6 +18,11 @@ export class RemotePlayer {
   readonly root: THREE.Group;
   readonly animator: CharacterAnimator;
   latest!: NetPlayer;
+  /** the other end of a drag, when there is one */
+  linked: { x: number; z: number } | null = null;
+  private bodyYaw = 0;
+  private animDt = 0;
+  private frame = 0;
   private buf: Sample[] = [];
   private tag: THREE.Sprite;
   private torch = new THREE.Group();
@@ -29,7 +37,7 @@ export class RemotePlayer {
     this.root = instantiate(template);
     this.root.rotation.order = "YXZ";
     this.animator = new CharacterAnimator(this.root, template);
-    for (const n of ["RightArm", "RightForeArm", "RightHand", "RightHandMiddle1", "Head"])
+    for (const n of ["RightArm", "RightForeArm", "RightHand", "RightHandMiddle1", "Head", "LeftArm", "LeftForeArm", "LeftHand"])
       this.bones[n] = this.root.getObjectByName("mixamorig" + n)!;
 
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.018, 0.17, 12), new THREE.MeshStandardMaterial({ color: 0x17191a, metalness: 0.7, roughness: 0.4 }));
@@ -78,7 +86,7 @@ export class RemotePlayer {
       this.fresh = true;
     }
     // patches also arrive when only someone else changed: an unchanged pose is not a new sample
-    if (last && now - last.t < 100 && last.x === p.x && last.z === p.z && last.y === p.y && last.yaw === p.yaw && last.pitch === p.pitch) return;
+    if (last && now - last.t < 100 && last.x === p.x && last.z === p.z && last.y === p.y && last.yaw === p.yaw && last.pitch === p.pitch && !p.dragger) return;
     this.buf.push({ t: now, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, zone: p.zone });
     while (this.buf.length > 30) this.buf.shift();
   }
@@ -102,20 +110,40 @@ export class RemotePlayer {
     this.prevYaw = yaw;
     this.fresh = false;
 
+    const downed = p.cond ? p.cond !== "up" : p.downed;
     this.root.visible = p.zone === zone && !p.hidden;
     this.light.visible = true;
     this.light.intensity = 0;
     if (!this.root.visible) return;
     // the model faces -Z, the same way the camera does at yaw 0
     this.root.position.set(x, y, z);
-    this.root.rotation.y = yaw;
-    this.animator.update(dt, {
-      speed: this.speed, direction: forward < -0.002 ? -1 : 1, turnRate,
-      crouch: p.crouch, height: y, action: p.action, downed: p.downed,
+    // a rescuer hauls backwards, facing the body; a dragged body turns head-first toward the rescuer
+    const link = this.linked;
+    const facing = link ? Math.atan2(x - link.x, z - link.z) : yaw;
+    this.bodyYaw = link ? facing : downed ? this.bodyYaw : yaw;
+    this.root.rotation.y = downed && link ? facing + DRAG_BODY_TURN : downed ? this.bodyYaw : facing;
+    // phone mode: distant teammates animate less often
+    this.animDt += dt;
+    const skip = perf.mobile && camera.position.distanceTo(this.root.position) > MOBILE.animationRange && ++this.frame % 3 !== 0;
+    if (!skip) this.animator.update(this.animDt, {
+      speed: downed ? 0 : this.speed, direction: p.dragging || forward < -0.002 ? -1 : 1, turnRate,
+      crouch: p.crouch || !!p.dragging, height: y, action: p.reviver || p.dragger ? "" : p.action, downed,
     });
+    if (!skip) this.animDt = 0;
     this.root.updateMatrixWorld(true);
 
-    this.aim += ((p.flashlight && !p.downed && !p.action ? 1 : 0) - this.aim) * Math.min(1, dt * 8);
+    if (p.dragging && link) {
+      // both hands reach down to the shoulders of the body
+      const reach = Math.hypot(x - link.x, z - link.z) || 1;
+      const grip = new THREE.Vector3(link.x + ((x - link.x) / reach) * 0.5, 0.3, link.z + ((z - link.z) / reach) * 0.5);
+      for (const side of ["Right", "Left"]) {
+        const arm = this.bones[side + "Arm"];
+        const to = grip.clone().sub(arm.getWorldPosition(new THREE.Vector3())).normalize();
+        this.point(side + "Arm", side + "ForeArm", to, 0.9);
+        this.point(side + "ForeArm", side + "Hand", to, 0.9);
+      }
+    }
+    this.aim += ((p.flashlight && !downed && !p.action && !p.dragging ? 1 : 0) - this.aim) * Math.min(1, dt * 8);
     const q = this.root.getWorldQuaternion(new THREE.Quaternion());
     const dir = (vx: number, vy: number, vz: number) => new THREE.Vector3(vx, vy, vz).normalize().applyQuaternion(q);
     const sp = Math.sin(pitch), cp = Math.cos(pitch);
@@ -142,7 +170,7 @@ export class RemotePlayer {
     // world-sized nearby, but never more than a sliver of the screen
     const s = Math.min(1, d / 3);
     this.tag.scale.set(1.2 * s, 0.2 * s, 1);
-    const crouched = p.crouch || p.downed;
+    const crouched = p.crouch || downed;
     this.tag.position.y = this.bones.Head.getWorldPosition(new THREE.Vector3()).y - y + (crouched ? 0.32 : 0.36);
   }
 

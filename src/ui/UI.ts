@@ -368,7 +368,7 @@ export class UI {
   }
 
   // ---------- menus ----------
-  mainMenu(o: { chapters?(): void; hasSave: boolean; endings: string[]; newGame(): void; cont(): void; multiplayer(): void; settings(): void; credits(): void; exit(): void }) {
+  mainMenu(o: { phoneTip?(): void; chapters?(): void; hasSave: boolean; endings: string[]; newGame(): void; cont(): void; multiplayer(): void; settings(): void; credits(): void; exit(): void }) {
     const box = el("div", "menu-col");
     box.append(el("h1", "logo", "THE LAST SHIFT"), el("h2", "chapter", "Chapter 1: The Abandoned Hospital"));
     const cont = button("Continue", o.cont);
@@ -377,6 +377,8 @@ export class UI {
     const names: Record<string, string> = { bad: "Eternal Convergence", good: "The Way Out" };
     box.append(el("p", "dim", `Endings unlocked: ${o.endings.length}/2 ${o.endings.map((e) => "· " + names[e]).join(" ")}`));
     box.append(el("p", "dim", "WASD move · Mouse look · Shift run · Ctrl/C crouch · Space jump<br>E interact · F flashlight · R reload · Tab/I inventory · Esc pause<br>Headphones recommended."));
+    if (o.phoneTip)
+      box.append(button(this.language === "vi" ? "Máy yếu? Dùng chế độ Điện thoại" : "Slower phone? Use Mobile mode", o.phoneTip));
     this.open("mainmenu", box);
   }
 
@@ -444,10 +446,14 @@ export class UI {
     row("Language", language);
 
     const sel = el("select") as HTMLSelectElement;
+    sel.add(new Option(this.language === "vi" ? "Điện thoại / Siêu thấp" : "Mobile / Ultra Low", "mobile"));
     for (const q of ["low", "medium", "high"]) sel.add(new Option(this.tr(q.toUpperCase()), q));
     sel.value = s.quality;
     sel.onchange = () => { s.quality = sel.value as Settings["quality"]; change(); };
     row("Graphics quality", sel);
+    p.append(el("p", "dim quality-note", this.language === "vi"
+      ? "Điện thoại / Siêu thấp: dành cho điện thoại, ưu tiên hiệu năng và pin (độ phân giải thấp hơn, 30 khung hình/giây, không đổ bóng)."
+      : "Mobile / Ultra Low: phone mode that puts performance and battery life first (lower resolution, 30 FPS, no shadows)."));
 
     const resolution = el("select") as HTMLSelectElement;
     for (const [label, value] of [["4K · 2160p", "4k"], ["2K · 1440p", "2k"], ["1080p", "1080p"], ["720p", "720p"]] as const) {
@@ -627,13 +633,14 @@ export class UI {
     this.open("gameover", p);
   }
 
-  ending(kind: "bad" | "good", o: { replay(): void; menu(): void }) {
+  ending(kind: "bad" | "good", o: { replay(): void; menu(): void; next?(): void }) {
     const p = el("div", "panel center ending-" + kind);
     p.append(el("h1", "logo", kind === "bad" ? "BAD ENDING – ETERNAL CONVERGENCE" : "GOOD ENDING – THE WAY OUT"));
     p.append(el("p", "", kind === "bad"
       ? "The machine never could unmake it. You gave it the last breath it needed, and now the night shift begins again. Somewhere, someone is about to open the gate."
       : "You left the lungs of the thing dark and crawled out under an open sky. The hospital keeps its silence. Something at an upper window keeps watching."));
     p.append(el("div", "credits", CREDITS));
+    if (o.next) p.append(button(this.language === "vi" ? "Tiếp tục: Chương 2" : "Continue to Chapter 2", o.next));
     p.append(button("Replay Chapter", o.replay), button("Main Menu", o.menu));
     this.open("ending " + kind, p);
   }
