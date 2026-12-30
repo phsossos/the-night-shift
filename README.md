@@ -19,7 +19,7 @@ The room decides HP, downed state, bleed-out, revive and drag (`src/server/coop.
 
 ## Deploy
 
-**Render (production, `render.yaml`)**: New → Blueprint → pick this repository → Deploy. For an existing service set Build `npm ci --include=dev && npm run build`, Start `npm start`, Health check `/api/health`, 1 instance, `NODE_VERSION=22.18.0`. The free plan sleeps when idle; the first visit can take about a minute.
+**Render (production, `render.yaml`)**: New → Blueprint → pick this repository → Deploy. For an existing service set Build `npm ci --include=dev && npm run build`, Start `npm start`, Health check `/api/health`, 1 instance, `NODE_VERSION=22.22.0`. The free plan sleeps when idle; the first visit can take about a minute.
 
 Optional variables: `BLEEDOUT_SECONDS` (10–600, default 45), `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL`.
 

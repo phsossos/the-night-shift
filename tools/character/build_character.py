@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds src/assets/explorer.glb (Female Hospital Explorer) from CC0 sources.
+"""Builds public/assets/explorer.glb (Female Hospital Explorer) from CC0 sources.
 
 Sources (see ASSET_CREDITS.md):
   --kit   lolgg313/Heaven3D  packages/mh_characters  (MakeHuman/MPFB CC0 body, rig, garments)

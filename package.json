@@ -1,5 +1,5 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "the-night-shift",
   "private": true,
   "scripts": {
     "build": "next build",
@@ -10,15 +10,14 @@
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "check:assets": "node tools/check-assets.mjs",
+    "test": "node --test tests/coop/rules.test.mjs tests/chapter2/story.test.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.21.2",
     "@types/three": "^0.180.0",
-    "dotenv": "17.3.1",
-    "drizzle-orm": "0.45.2",
     "next": "^16.5.2",
-    "pg": "8.20.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "three": "^0.180.0"
@@ -26,15 +25,16 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.1.17",
     "@types/node": "22.19.15",
-    "@types/pg": "8.18.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "^16.5.2",
     "postcss": "8.5.23",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "wrangler": "^4.177.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   }
 }
