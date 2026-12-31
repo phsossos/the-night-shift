@@ -1,3 +1,9 @@
+import { cheats, registerHost, takeLaunch, type QaHost } from "../qa/host";
+import { openSecretSettings } from "../qa/open";
+import { WALKTHROUGH, type Scenario } from "../qa/catalog";
+import { Tension } from "../horror/Tension";
+import { playCue } from "../horror/cues";
+import { journalView } from "../journal/view";
 /** Chapter 3 — Below the Silence: runtime, input, interaction, survival, co-op and epilogue. */
 import { districtAt, HOLLOW, isOutdoor, placeOf, type Body } from "./hollow";
 import { disposeFoliage } from "./nature";
@@ -241,11 +247,16 @@ export class Chapter3 {
     await this.showMenu();
     if (this.disposed) return;
     (window as any).__ch3 = this;
+    this.unregisterQa = registerHost(this.qaHost());
+    const scenario = takeLaunch(3);
+    if (scenario) await this.qaRun(scenario);
+    if (this.disposed) return;
     this.clock.getDelta();
     this.loop();
   }
 
   dispose() {
+    this.unregisterQa?.();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.abort.abort();
@@ -484,6 +495,7 @@ export class Chapter3 {
       this.applySettings();
       edit();
     });
+    p.append(button(vi ? "Cài đặt bí mật" : "Secret settings", openSecretSettings, "btn small"));
     p.append(button(vi ? "Sắp xếp nút" : "Edit touch layout", edit, "btn small"), button(this.t("close"), back, "btn small"));
     this.ui.open("dim-bg", p);
   }
@@ -524,6 +536,70 @@ export class Chapter3 {
     return p;
   }
 
+  private investigation() {
+    const d = this.data;
+    this.mode = "MODAL";
+    this.ui.open("dim-bg", journalView({
+      source: { chapter: 3, data: d }, lang: this.lang, close: () => this.journal(),
+      onFlag: (flag) => { d.flags[flag] = true; this.save(); },
+    }));
+  }
+
+  // ------------------------------------------------------------ QA test session (see src/qa)
+  private unregisterQa?: () => void;
+
+  private async qaRun(s: Extract<Scenario, { chapter: 3 }>) {
+    const data = s.data();
+    this.sound.init();
+    Store3.save(data);
+    this.cine = null;
+    await this.start(data, s.at, false);
+    if (this.disposed) return;
+    for (const who of ["an", "linh"] as const)
+      if (this.companionAvailable(who)) this.applyCompanionCommand(who, "follow");
+    const [kind, id] = (s.action ?? "").split(":");
+    if (kind === "scene") {
+      if (!this.cine) this.data.seen = this.data.seen.filter((x) => x !== id);
+      this.play(id);
+    } else if (kind === "use") this.use(id);
+    if ((this.mode as string) === "PLAY") this.lock();
+  }
+
+  private qaHost(): QaHost {
+    return {
+      chapter: 3,
+      inRoom: () => !!this.mp,
+      language: () => this.settings.language,
+      setLanguage: (l) => { this.settings.language = l; this.applySettings(); this.hudKey = ""; },
+      data: () => this.mode === "MENU" ? Store3.load() : { ...this.data, pos: [this.player.pos.x, this.player.pos.z], yaw: this.player.yaw },
+      info: () => [["mode", this.mode], ["zone", this.data.zone], ["pos", `${this.player.pos.x.toFixed(1)}, ${this.player.pos.z.toFixed(1)}`], ["hp", String(Math.round(this.hp))], ["premise", this.data.premise]],
+      waypoints: () => [...new Map(WALKTHROUGH.map(([, zone, at]) => [zone, at]))].map(([zone, at]) => ({ id: zone, go: () => {
+        if (this.mode === "MENU") return;
+        this.ui.close();
+        this.cine = null;
+        void this.enter(zone, at);
+      } })),
+      say: (key) => { this.barkT = 0; this.bark(key); },
+      tool: (name) => {
+        if (this.mode === "MENU") return false;
+        if (name === "skip") { if (!this.cine) return false; this.cine.skip(); return true; }
+        if (name === "heal") this.hp = MAX_HP;
+        else if (name === "hurt" || name === "critical") { this.hp = MAX_HP * (name === "hurt" ? 0.5 : 0.15); this.hurtT = 0; this.player.shake = 1; }
+        else if (name === "die") { this.ui.close(); this.die(); }
+        else if (name === "torch") this.toggleLight();
+        else if (name === "reset") this.retry();
+        else return false;
+        return true;
+      },
+      fx: (name, on) => {
+        if (name === "overlay") this.container.classList.toggle("qa-no-overlay", !on);
+        else if (name === "bloom") this.bloom.enabled = on;
+        else (this.scene.fog as THREE.FogExp2).density = on ? this.zone?.look.density ?? 0.02 : 0;
+      },
+    };
+  }
+
+  readonly tension = new Tension();
   journal() {
     const d = this.data, ob = currentObjective(d);
     const p = el("div", "panel c2-doc c3-doc");
@@ -546,16 +622,18 @@ export class Chapter3 {
       for (const id of d.docs) if (DOCS[id]) list.append(button(this.tr(DOCS[id][0]), () => this.modal(this.tr(DOCS[id][0]), this.tr(DOCS[id][1]), [[this.t("back"), () => this.journal()], [this.t("close"), () => this.resume()]]), "btn small"));
       p.append(list);
     }
+    p.append(button(this.lang === "vi" ? "Sổ tay điều tra" : "Investigation journal", () => this.investigation(), "btn small"));
     p.append(button(this.t("close"), () => this.resume(), "btn small"));
     this.ui.open("dim-bg", p);
   }
 
   // ------------------------------------------------------------ flow
-  async start(data: Ch3Data) {
+  async start(data: Ch3Data, at?: string, lock = true) {
     this.sound.init();
     this.ui.close();
     this.data = sanitize(data) ?? newData();
     this.director.reset();
+    this.tension.reset();
     this.hp = MAX_HP;
     this.hintLevel = 0;
     this.act = 0;
@@ -576,8 +654,8 @@ export class Chapter3 {
       this.an.setCommand("hidden");
       this.linh.setCommand("hidden");
     }
-    await this.enter(this.data.zone, fresh ? "start" : [this.data.pos[0], this.data.pos[1], this.data.yaw]);
-    this.lock();
+    await this.enter(this.data.zone, at ?? (fresh ? "start" : [this.data.pos[0], this.data.pos[1], this.data.yaw]));
+    if (lock) this.lock();
   }
 
   private async badRoom() {
@@ -1118,9 +1196,10 @@ export class Chapter3 {
     if (use.doc && DOCS[use.doc]) {
       this.modal(this.tr(DOCS[use.doc][0]), this.tr(DOCS[use.doc][1]), [[this.t("close"), () => {
         this.resume();
+        // a queued scene must not swallow the one this document triggers: play() queues the second
         const next = this.sceneQueue.shift();
         if (next) this.play(next);
-        else if (use.scene) this.play(use.scene);
+        if (use.scene) this.play(use.scene);
       }]]);
     } else if (use.scene) this.play(use.scene);
     if (fresh.length) {
@@ -1216,10 +1295,12 @@ export class Chapter3 {
     this.hurt(damage);
   }
   private hurt(damage: number) {
+    if (cheats.god) return;
     if (this.mode !== "PLAY" && this.mode !== "HIDE" && this.mode !== "MODAL") return;
     // a short grace after each blow, so nothing can chain her down unfairly
     if (this.hurtT < 1.8) return;
     this.hurtT = 0;
+    this.tension.scare();
     this.player.shake = 1;
     this.sound.audio.bang(this.player.pos, 0.6);
     if (this.mp) return this.coop.hurt(damage);
@@ -1534,6 +1615,7 @@ export class Chapter3 {
     const frozen = (mode === "PAUSE" || mode === "MODAL" || mode === "DEAD") && !this.mp;
     if (frozen) return;
     this.time += dt;
+    if (cheats.stamina) this.player.stamina = 1;
     z.tick.forEach((fn) => fn(dt, this.time, d.flags));
     this.rebuildNav();
     this.barkT -= dt;
@@ -1561,6 +1643,14 @@ export class Chapter3 {
       this.camera.position.y += (this.player.eye + this.player.height - this.camera.position.y) * (mode === "HIDE" ? 0 : 1 - Math.min(1, this.settings.bob));
       this.player.shake = this.settings.shake > 0 ? Math.max(0, this.player.shake - dt * 1.8) : 0;
       if (playing) { this.simulate(dt); this.district(); }
+      if (mode === "PLAY") {
+        const near = this.threats().reduce((m, e) => Math.max(m, 1 - e.pos.distanceTo(this.player.pos) / 20), 0);
+        const hit = this.tension.update(dt, {
+          moving: this.player.speed > 0.2, running: this.player.running, litInDark: this.torchOn && !!z.hollow,
+          danger: near, chased: this.threats().some((e) => e.hunting), quiet: d.zone === "mansion" || d.zone === "room",
+        });
+        if (hit) playCue(this.sound.audio, hit.cue, hit.variant, this.player.pos, new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion));
+      }
       // health returns after a quiet spell
       if ((this.hurtT += dt) > 12 && this.hp < MAX_HP && !this.mp) this.hp = Math.min(MAX_HP, this.hp + dt * 6);
       if (mode === "PLAY") {

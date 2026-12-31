@@ -504,7 +504,7 @@ export function collapse(g: Chapter2) {
 }
 
 /** she comes round below the hospital; the three things living there introduce themselves */
-function wake(g: Chapter2) {
+export function wake(g: Chapter2) {
   g.mode = "CINE";
   g.enter("depths", "start", false);
   g.ui.fade(1);
@@ -527,6 +527,8 @@ function wake(g: Chapter2) {
   });
   t.at(0.6, () => { g.say("wake", 5); him.talk(3); });
   t.at(6.4, () => g.say("wake2", 5.5));
+  // on this route they may never have spoken: he has to give his name before it can be used
+  if (!g.data.flags.confronted) t.at(12.1, () => { g.say("wakeName", 4.6); g.flag("knows_name"); him.talk(3); });
   t.at(9.4, () => g.sound.audio.clicks(V(-6, 0.5, 2)));
   t.at(12.4, () => g.sound.audio.shriek(V(-7, 2.4, -6)));
   const cuts = rig(g, [

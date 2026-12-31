@@ -215,6 +215,15 @@ export const S = {
   r4: ["NEIGHBOUR: Wait... did you hear that? It came from the stairwell.", "HÀNG XÓM: Khoan đã... mọi người có nghe thấy không? Tiếng phát ra từ cầu thang bộ."],
   r5: ["RESIDENT: The woman on seven opened her door. I heard her scream. She hasn't answered since.", "CƯ DÂN: Người phụ nữ ở tầng bảy đã mở cửa. Tôi nghe thấy bà ấy hét lên. Từ đó không thấy bà ấy trả lời nữa."],
   r6: ["YOU: Lock the door. Stay away from the hallway. Don't open it for anyone until the police arrive.", "BẠN: Khóa cửa lại. Tránh xa hành lang. Đừng mở cho ai cho đến khi công an đến."],
+  checkPhone: ["Read the notice on your phone first.", "Đọc thông báo trên điện thoại đã."],
+  notNow: ["Not now — he is too close!", "Không phải lúc này — hắn đang ở quá gần!"],
+  residentAgain: ["RESIDENT: Three knocks. If you hear three knocks, don't answer. Please, hurry.", "CƯ DÂN: Ba tiếng gõ. Nghe ba tiếng gõ thì đừng trả lời. Làm ơn, nhanh lên."],
+  huntUnknown: ["The loudspeaker crackles. A scream comes from one of the upper floors — then cuts off.", "Loa phát thanh rè lên. Một tiếng thét vang từ tầng trên… rồi tắt phụt."],
+  wakeName: ["AN: ...An. If you're going to shout at me down here, use my name. Quietly.", "AN: ...An. Ở dưới này muốn gọi thì gọi tên tao. Gọi khẽ thôi."],
+  look_drag: ["Drag marks", "Vết kéo lê"], look_drag_t: ["The marks start at 702 and run towards the lift. Whoever it was had stopped struggling halfway.", "Vết kéo bắt đầu từ căn 702 về phía thang máy. Đến nửa đường thì người bị kéo không còn giãy nữa."],
+  look_shoe: ["A single shoe", "Một chiếc giày"], look_shoe_t: ["A woman's slipper, lost mid-stride. The bare footprints keep going without it.", "Một chiếc dép nữ rơi giữa bước chạy. Những dấu chân trần vẫn đi tiếp."],
+  look_tracks: ["Wheel tracks", "Vết bánh xe đẩy"], look_tracks_t: ["Narrow wheels, heavy load. Hospital trolley. They end at the back of the van.", "Bánh nhỏ, tải nặng. Kiểu băng ca bệnh viện. Vết dừng ngay sau đuôi xe tải."],
+  look_mail: ["Uncollected post", "Thư không ai nhận"], look_mail_t: ["Three days of post. One envelope, to the management office: \"Who is knocking at night?\"", "Thư dồn ba ngày. Một phong bì gửi ban quản lý: \"Ai gõ cửa lúc nửa đêm vậy?\""],
 } satisfies Record<string, [string, string]>;
 
 export type Key = keyof typeof S;

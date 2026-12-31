@@ -1,3 +1,4 @@
+import { gameStorage } from "../qa/storage";
 import { sanitize, type Ch3Data } from "./story";
 
 // Chapter 3 owns its keys; Chapter 1 (tls.save) and Chapter 2 (tls.ch2.*) are only ever read.
@@ -6,18 +7,18 @@ export const K_DONE = "tls.ch3.done";
 
 export const Store3 = {
   load(): Ch3Data | null {
-    try { return sanitize(JSON.parse(localStorage.getItem(K_SAVE) ?? "null")); } catch { return null; }
+    try { return sanitize(JSON.parse(gameStorage.getItem(K_SAVE) ?? "null")); } catch { return null; }
   },
   save(d: Ch3Data) {
-    try { localStorage.setItem(K_SAVE, JSON.stringify(d)); return true; } catch { return false; }
+    try { gameStorage.setItem(K_SAVE, JSON.stringify(d)); return true; } catch { return false; }
   },
   clear() {
-    try { localStorage.removeItem(K_SAVE); } catch { /* storage unavailable */ }
+    try { gameStorage.removeItem(K_SAVE); } catch { /* storage unavailable */ }
   },
   completed() {
-    try { return localStorage.getItem(K_DONE) === "1"; } catch { return false; }
+    try { return gameStorage.getItem(K_DONE) === "1"; } catch { return false; }
   },
   complete() {
-    try { localStorage.setItem(K_DONE, "1"); } catch { /* storage unavailable */ }
+    try { gameStorage.setItem(K_DONE, "1"); } catch { /* storage unavailable */ }
   },
 };

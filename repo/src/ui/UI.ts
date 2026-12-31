@@ -324,7 +324,8 @@ export class UI {
     this.locator.classList.add("hidden");
   }
 
-  battery(level: number, spares: number, on: boolean, stamina: number) {
+  battery(level: number, spares: number, on: boolean, stamina: number, hasTorch = true) {
+    this.bat.style.visibility = hasTorch ? "" : "hidden";
     const key = `${Math.ceil(level)}|${spares}|${on}`;
     if (key !== this.lastBat) {
       this.lastBat = key;
@@ -428,11 +429,10 @@ export class UI {
   settings(
     s: Settings, change: () => void, back: () => void, reset: () => void,
     customizeTouch: () => void, refresh: () => void = () => {},
-    secret: { disabled: boolean; canControl: boolean; onToggle(enabled: boolean): void } = { disabled: false, canControl: true, onToggle: () => {} },
+    secret: () => void = () => {},
   ) {
     const p = el("div", "panel settings");
     p.append(el("h2", "", this.tr("SETTINGS")));
-    const reopen = () => this.settings(s, change, back, reset, customizeTouch, refresh, secret);
     const row = (label: string, input: HTMLElement) => {
       const r = el("label", "row");
       r.append(el("span", "", this.tr(label)), input);
@@ -501,56 +501,9 @@ export class UI {
     row("Enable mobile touch controls", mobile);
     p.append(el("p", "dim", this.tr("For phones and tablets: a virtual joystick, touch camera control and action buttons.")));
     p.append(button(this.tr("Customize mobile buttons"), customizeTouch, "btn small"));
-    p.append(button("Secret settings", () => this.secretSettings(secret, reopen), "btn small"));
+    p.append(button("Secret settings", secret, "btn small"));
     p.append(button(this.tr("Reset save data"), () => { reset(); this.toast("Save data erased."); }, "btn small"), button(this.tr("Back"), back));
     this.open("dim-bg", p);
-  }
-
-  private secretSettings(
-    secret: { disabled: boolean; canControl: boolean; onToggle(enabled: boolean): void },
-    back: () => void,
-  ) {
-    const p = el("div", "panel settings secret-panel");
-    p.append(el("h2", "", "SECRET SETTINGS"));
-    p.append(el("p", "dim", "Developer test controls. Enter the access code to unlock this section."));
-    const gate = el("div", "secret-gate");
-    const password = el("input") as HTMLInputElement;
-    password.type = "password";
-    password.inputMode = "numeric";
-    password.maxLength = 4;
-    password.placeholder = "4-digit password";
-    password.autocomplete = "off";
-    password.addEventListener("keydown", (event) => event.stopPropagation());
-    const status = el("p", "secret-status");
-    const unlock = button("UNLOCK", () => {
-      if (password.value === "1836") {
-        gate.classList.add("hidden");
-        controls.classList.remove("hidden");
-        status.textContent = "";
-      } else {
-        status.textContent = "Incorrect password.";
-        password.value = "";
-        password.focus();
-      }
-    }, "btn small");
-    gate.append(password, unlock, status);
-
-    const controls = el("div", "secret-controls hidden");
-    const toggle = el("input") as HTMLInputElement;
-    toggle.type = "checkbox";
-    toggle.checked = secret.disabled;
-    toggle.disabled = !secret.canControl;
-    toggle.id = "disable-entity-spawning";
-    toggle.onchange = () => secret.onToggle(toggle.checked);
-    const settingRow = el("label", "row") as HTMLLabelElement;
-    settingRow.htmlFor = toggle.id;
-    settingRow.append(el("span", "", "Disable regular entity spawning"), toggle);
-    controls.append(settingRow);
-    controls.append(el("p", "dim", "Stops normal monster encounters and patrol spawns so you can test routes and endings. Scripted appearances inside ending cinematics remain enabled."));
-    if (!secret.canControl) controls.append(el("p", "secret-status", "Only the room's current host can change this in multiplayer."));
-    p.append(gate, controls, button("Back to Settings", back, "btn small"));
-    this.open("dim-bg", p);
-    password.focus();
   }
 
   touchEditor(s: Settings, change: () => void, back: () => void, resetLayout: () => void) {

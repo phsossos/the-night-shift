@@ -4,7 +4,8 @@ const rightUrl = "/assets/right.glb";
 const leftUrl = "/assets/left.glb";
 import { canvasTex } from "../world/Materials";
 import { Flashlight } from "./Flashlight";
-import { HandPose, poseFor, idlePose, ACTIONS } from "./HandAnimations";
+import { HandPose, poseFor, emptyRightPose, idlePose, ACTIONS } from "./HandAnimations";
+import type { EquipState } from "./equipment";
 import type { HandAction } from "../interactions/Interactable";
 
 const CHAINS = [
@@ -229,6 +230,10 @@ export class HandRig {
   private spill = new THREE.PointLight(0xfff0d8, 0.12, 1.5, 2);
   private key = new THREE.DirectionalLight(0xbcd0ff, 0.35);
   ready = false;
+  /** set by the chapter from its inventory; Chapter 1 starts with the torch as her own gear */
+  torch: EquipState = "equipped";
+  private draw = 1;
+  private kick = 0;
 
   constructor() {
     this.right = new Hand(1);
@@ -245,6 +250,16 @@ export class HandRig {
     await Promise.all([this.right.load(rightUrl, this.skin), this.left.load(leftUrl, this.skin)]);
     this.flashlight.attachTo(this.right.root);
     this.ready = true;
+  }
+
+  /** jump straight to the current equipment state (load, respawn, chapter jump) */
+  snapTorch() {
+    this.draw = this.torch === "equipped" ? 1 : 0;
+    this.flashlight.visible = this.draw > 0.3;
+  }
+  /** the thumb pressing the switch */
+  clickTorch() {
+    if (this.torch === "equipped") this.kick = 1;
   }
 
   get busy() {
@@ -299,11 +314,31 @@ export class HandRig {
         l.curl = l.curl.map((c) => Math.max(c, 0.65 * this.bob));
       }
     }
+    // equipment: the torch rises into the hand when drawn and drops out of view when put away
+    if (this.torch === "none") this.draw = 0;
+    else this.draw = THREE.MathUtils.clamp(this.draw + (this.torch === "equipped" ? dt : -dt) * 2.6, 0, 1);
+    if (this.draw < 1 && (!a || ["reach", "pickup", "door", "drawer"].includes(a.name))) {
+      const empty = emptyRightPose(), k = THREE.MathUtils.smoothstep(this.draw, 0, 1);
+      // while the torch is on its way the wrist is already turned to the grip, just lower
+      if (this.torch === "none") {
+        r.p.copy(empty.p);
+        r.q.copy(empty.q);
+        r.curl = empty.curl;
+        r.elbow.copy(empty.elbow);
+      } else {
+        r.p.lerp(empty.p, 1 - k);
+        r.q.slerp(empty.q, 1 - k);
+        r.curl = r.curl.map((c, i) => THREE.MathUtils.lerp(empty.curl[i], c, k));
+      }
+    }
+    this.kick = Math.max(0, this.kick - dt * 6);
+    r.p.y -= Math.sin(this.kick * Math.PI) * 0.012;
+    r.p.z += Math.sin(this.kick * Math.PI) * 0.01;
     const rate = a ? 12 : 9;
     this.right.apply(dt, r, rate);
     this.left.apply(dt, l, rate);
-    this.flashlight.visible = !a || !["climb", "fall", "death", "brace", "valve"].includes(a.name);
-    this.spill.intensity = this.flashlight.on ? 0.16 * this.flashlight.level : 0.01;
+    this.flashlight.visible = this.draw > 0.3 && (!a || !["climb", "fall", "death", "brace", "valve"].includes(a.name));
+    this.spill.intensity = this.flashlight.on && this.torch !== "none" ? 0.16 * this.flashlight.level : 0.01;
     this.key.color.copy(s.lampColor);
     this.key.intensity = 0.15 + s.lampLevel * 0.8;
     this.hemi.intensity = 0.3 + s.lampLevel * 0.3;

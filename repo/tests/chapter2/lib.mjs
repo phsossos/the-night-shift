@@ -63,7 +63,8 @@ export async function openCh2(page, opts = {}) {
     window.use = (id) => {
       if (!window.goto_(id)) throw new Error(`cannot focus ${id} in ${g.data.zone} (focus=${g.focus?.id}, mode=${g.mode})`);
       g.interact();
-      window.sim(0.1);
+      // pickups land when her hand reaches the object
+      window.sim(/^(take_|w_)/.test(id) ? 0.8 : 0.1);
     };
     window.press = (re) => {
       const b = [...document.querySelectorAll(".modal:not(.hidden) button")].find((x) => new RegExp(re, "i").test(x.textContent));

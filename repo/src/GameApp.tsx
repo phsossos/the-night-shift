@@ -9,6 +9,9 @@ import { Store3 } from "./chapter3/save";
 import { tr } from "./chapter2/strings";
 import { SaveManager } from "./save/SaveManager";
 import type { Multiplayer } from "./net/Multiplayer";
+import { onLaunch } from "./qa/host";
+import { openSecretSettings } from "./qa/open";
+import { qaActive, SESSION_EVENT } from "./qa/storage";
 
 type View = "ch1" | "ch2" | "ch3" | "select";
 
@@ -89,6 +92,7 @@ function ChapterSelect({ pick }: { pick: (v: View) => void }) {
         </button>
       </div>
       <button type="button" className="btn" onClick={() => pick("ch1")}>{tr("mainMenu", lang)}</button>
+      <button type="button" className="btn small" onClick={openSecretSettings}>{lang === "vi" ? "Cài đặt bí mật" : "Secret settings"}</button>
     </main>
   );
 }
@@ -104,7 +108,30 @@ export default function GameApp() {
       setView("ch2");
     },
   }));
-  if (view === "select") return <ChapterSelect pick={setView} />;
-  if (view === "ch3") return <Chapter3Host onSelect={handlers.select} />;
-  return <ChapterHost key={view} chapter={view === "ch1" ? 1 : 2} onSelect={handlers.select} onNext={handlers.next} sessionRef={session} onAdvance={handlers.advance} />;
+  // a QA scenario always starts from a freshly built chapter
+  const [run, setRun] = useState(0);
+  const [testing, setTesting] = useState(qaActive);
+  useEffect(() => {
+    const sync = () => setTesting(qaActive());
+    addEventListener(SESSION_EVENT, sync);
+    return () => removeEventListener(SESSION_EVENT, sync);
+  }, []);
+  useEffect(() => onLaunch((s) => {
+    session.current = null;
+    setView(`ch${s.chapter}`);
+    setRun((n) => n + 1);
+  }), []);
+  const page = view === "select" ? <ChapterSelect key={run} pick={setView} />
+    : view === "ch3" ? <Chapter3Host key={run} onSelect={handlers.select} />
+    : <ChapterHost key={view + run} chapter={view === "ch1" ? 1 : 2} onSelect={handlers.select} onNext={handlers.next} sessionRef={session} onAdvance={handlers.advance} />;
+  return (
+    <>
+      {page}
+      {testing && (
+        <button type="button" className="qa-session-chip" onClick={openSecretSettings}>
+          QA TEST SESSION
+        </button>
+      )}
+    </>
+  );
 }

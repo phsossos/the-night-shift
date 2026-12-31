@@ -430,3 +430,4 @@ html, body { overscroll-behavior: none; }
 #game { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #game input, #game textarea { -webkit-user-select: text; user-select: text; }
 #game .modal, #game .modal *, #game .mp-chat-log { touch-action: pan-y; }
+.qa-session-chip { position: fixed; z-index: 9000; left: 50%; top: env(safe-area-inset-top, 0px); transform: translateX(-50%); padding: 1px 10px; background: #2a1d07cc; border: 1px solid #c9a46a; border-top: 0; color: #f0d59a; font: 10px system-ui, sans-serif; cursor: pointer; min-height: 16px; white-space: nowrap; }

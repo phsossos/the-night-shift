@@ -1,3 +1,4 @@
+import { gameStorage } from "../qa/storage";
 import { defaultSettings, defaultTouchControls, GameData, newGameData, SAVE_VERSION, Settings, TouchControlId } from "../game/GameState";
 
 const K_SAVE = "tls.save";
@@ -6,7 +7,7 @@ const K_END = "tls.endings";
 
 function read(key: string): any {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = gameStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -14,7 +15,7 @@ function read(key: string): any {
 }
 function write(key: string, v: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(v));
+    gameStorage.setItem(key, JSON.stringify(v));
   } catch {
     /* storage unavailable: play without saving */
   }
@@ -34,7 +35,7 @@ export const SaveManager = {
     write(K_SAVE, d);
   },
   clearGame() {
-    try { localStorage.removeItem(K_SAVE); } catch { /* ignore */ }
+    try { gameStorage.removeItem(K_SAVE); } catch { /* ignore */ }
   },
   loadSettings(): Settings {
     const s = read(K_SET) ?? {};
@@ -75,6 +76,6 @@ export const SaveManager = {
     write(K_END, [...e]);
   },
   resetAll() {
-    try { [K_SAVE, K_SET, K_END].forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+    try { [K_SAVE, K_SET, K_END].forEach((k) => gameStorage.removeItem(k)); } catch { /* ignore */ }
   },
 };

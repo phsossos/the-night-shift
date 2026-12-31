@@ -1,3 +1,9 @@
+import { cheats, registerHost, takeLaunch, type QaHost } from "../qa/host";
+import { openSecretSettings } from "../qa/open";
+import type { Scenario } from "../qa/catalog";
+import { Tension } from "../horror/Tension";
+import { playCue } from "../horror/cues";
+import { journalView } from "../journal/view";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -21,7 +27,7 @@ import { NavGrid } from "../enemy/Navigation";
 import { lineOfSight, type Senses } from "../enemy/Perception";
 import { MissionManager } from "../missions/MissionManager";
 import { HorrorDirector } from "../horror/HorrorDirector";
-import { badEnding, deathSequence, goodEnding, openingSequence } from "../horror/Cinematics";
+import { badEnding, deathSequence, fallSequence, goodEnding, openingSequence } from "../horror/Cinematics";
 import { UI, el } from "../ui/UI";
 import { cameraPuzzle, codePuzzle, generatorPuzzle } from "../puzzles/Puzzles";
 import { itemDef } from "../story/Items";
@@ -374,6 +380,9 @@ export class Game implements Host {
     this.showMenu();
     // handle for the browser tests
     (window as any).__tls = this;
+    this.unregisterQa = registerHost(this.qaHost());
+    const scenario = takeLaunch(1);
+    if (scenario) this.qaRun(scenario);
     document.addEventListener("visibilitychange", () => {
       this.questHintLastWallTime = performance.now();
     }, { signal: this.abort.signal });
@@ -381,6 +390,7 @@ export class Game implements Host {
   }
 
   dispose() {
+    this.unregisterQa?.();
     this.disposed = true;
     clearTimeout(this.advanceTimer);
     this.coop.dispose();
@@ -637,11 +647,7 @@ export class Game implements Host {
       () => SaveManager.resetAll(),
       () => this.openTouchEditor(() => this.openSettings(back)),
       () => this.openSettings(back),
-      {
-        disabled: this.entitySpawningDisabled,
-        canControl: !this.mp.active || this.mp.entityAuthority,
-        onToggle: (disabled) => this.setEntitySpawningDisabled(disabled),
-      },
+      openSecretSettings,
     );
   }
 
@@ -894,6 +900,7 @@ export class Game implements Host {
     this.ui.hideQuestLocator();
     this.cine = null;
     this.director.reset();
+    this.tension.reset();
     this.hands.stop();
     this.handsVisible = true;
     this.approach = this.hiding = null;
@@ -956,11 +963,99 @@ export class Game implements Host {
     this.lock();
   }
 
+  private openJournal() {
+    const show = () => {
+      this.mode = "INVENTORY";
+      this.ui.open("dim-bg", journalView({
+        source: { chapter: 1, data: this.data }, lang: this.settings.language, close: () => this.resume(),
+        onFlag: (flag) => {
+          this.data.flags[flag] = true;
+          const saved = this.mp.active ? null : SaveManager.loadGame();
+          if (saved) { saved.flags[flag] = true; SaveManager.saveGame(saved); }
+        },
+      }));
+    };
+    show();
+  }
+
+  readonly tension = new Tension();
+  // ---------------- QA test session (see src/qa) ----------------
+  private unregisterQa?: () => void;
+
+  private qaRun(s: Extract<Scenario, { chapter: 1 }>) {
+    if (s.action === "opening") return this.newGame();
+    this.audio.init();
+    const data = s.data();
+    SaveManager.saveGame(data);
+    this.startFrom(data, true);
+    this.flashlight.on = true;
+    this.mode = "PLAYING";
+    this.ui.showHud(true);
+    this.ui.objective(this.missions.view());
+    if (!s.action) this.lock();
+    if (s.action === "fall") this.cinematic(fallSequence(this));
+    else if (s.action === "death") {
+      this.ai.pos.copy(this.player.pos).add(this.forward().setY(0).multiplyScalar(1.6)).setY(0);
+      this.cinematic(deathSequence(this));
+    } else if (s.action === "badEnding") this.cinematic(badEnding(this));
+    else if (s.action === "goodEnding") this.climb();
+  }
+
+  private qaHost(): QaHost {
+    return {
+      chapter: 1,
+      inRoom: () => this.mp.active,
+      language: () => this.settings.language,
+      setLanguage: (l) => { this.settings.language = l; this.applySettings(); },
+      data: () => this.mode === "MENU" ? SaveManager.loadGame() : { ...this.data, pos: [this.player.pos.x, this.player.pos.z], yaw: this.player.yaw },
+      info: () => [["mode", this.mode], ["zone", this.data.zone], ["pos", `${this.player.pos.x.toFixed(1)}, ${this.player.pos.z.toFixed(1)}`], ["entity", this.ai.state], ["battery", String(Math.round(this.data.battery))]],
+      waypoints: () => ([["gate", "surface", 0, 28.5], ["lobby", "surface", 0, 7], ["ward", "surface", 0, -6], ["collapse", "basement", 101, 3.2], ["lab", "basement", 106, -6], ["security", "basement", 92, -6], ["processor", "basement", 141, -6], ["sewer", "sewer", 200, 4.5]] as const)
+        .map(([id, zone, x, z]) => ({ id, go: () => {
+          if (this.mode === "MENU") return;
+          this.ui.close();
+          this.cine = null;
+          this.hiding = null;
+          this.hands.stop();
+          this.ai.despawn();
+          this.teleport(zone, x, z, 0);
+          this.mode = "PLAYING";
+          this.ui.showHud(true);
+        } })),
+      tool: (name) => {
+        if (this.mode === "MENU") return false;
+        if (name === "skip") { if (!this.cine) return false; this.cine.skip(); return true; }
+        if (name === "heal") { this.damage = 0; this.player.stamina = 1; }
+        else if (name === "hurt" || name === "critical") { this.damage = name === "hurt" ? 0.5 : 0.95; this.player.shake = 1; }
+        else if (name === "die") { const god = cheats.god; cheats.god = false; this.ui.close(); this.caught(); cheats.god = god; }
+        else if (name === "battery") this.data.battery = 100;
+        else if (name === "lowBattery") this.data.battery = 8;
+        else if (name === "reset") this.loadCheckpoint();
+        else return false; // the torch is her own gear in this chapter: it cannot be taken away
+        return true;
+      },
+      fx: (name, on) => {
+        if (name === "overlay") this.container.classList.toggle("qa-no-overlay", !on);
+        else if (name === "bloom") this.bloom.enabled = on;
+        else this.qaNoFog = !on;
+      },
+      entity: {
+        disabled: () => this.entitySpawningDisabled,
+        canControl: () => !this.mp.active || this.mp.entityAuthority,
+        set: (v) => this.setEntitySpawningDisabled(v),
+      },
+    };
+  }
+
+  private qaNoFog = false;
+
   private openInventory() {
     if (this.hands.busy || this.coop.isDown || this.coop.isDragging) return;
     this.mode = "INVENTORY";
     this.unlock();
     this.ui.inventory(this.data, () => this.resume(), (id) => this.playTape(id));
+    const open = el("button", "btn small tlj-open", this.settings.language === "vi" ? "📓 Sổ tay điều tra" : "📓 Investigation journal");
+    open.onclick = () => this.openJournal();
+    (this.ui.modal.firstElementChild ?? this.ui.modal).append(open);
   }
 
   read(id: string) {
@@ -1241,6 +1336,7 @@ export class Game implements Host {
 
   private toggleLight() {
     this.flashlight.on = !this.flashlight.on;
+    this.hands.clickTorch();
     this.audio.click();
     this.setFlagIfMission("checked_light");
   }
@@ -1252,7 +1348,8 @@ export class Game implements Host {
     if (this.coop.isDown || this.coop.isDragging) return;
     const i = this.data.inv.findIndex((x) => x.startsWith("battery"));
     if (i < 0) return this.ui.toast("No spare batteries.");
-    if (this.hands.busy || this.data.battery > 90) return;
+    if (this.hands.busy) return;
+    if (this.data.battery > 90) return this.ui.toast("Battery is still charged.");
     this.hands.play("reload", {
       onContact: () => {
         this.data.inv.splice(i, 1);
@@ -1376,6 +1473,7 @@ export class Game implements Host {
   }
 
   private caught() {
+    if (cheats.god) return;
     if (this.mode === "CUTSCENE" || this.mode === "GAME_OVER" || this.mode === "ENDING") return;
     if (this.hiding) this.hiding.locker.target = 1;
     this.hiding = null;
@@ -1385,6 +1483,7 @@ export class Game implements Host {
     this.mode = "CUTSCENE";
     this.approach = null;
     this.hands.stop();
+    this.tension.scare();
     this.cine = deathSequence(this);
   }
 
@@ -1577,6 +1676,7 @@ export class Game implements Host {
       return;
     }
     this.time += dt;
+    if (cheats.stamina) this.player.stamina = 1;
     const zone = this.data.zone;
     const cols = this.world.zones[zone].colliders;
 
@@ -1680,6 +1780,16 @@ export class Game implements Host {
       this.audio.beep(420);
       this.ui.toast("Flashlight battery low — [R] to reload.");
     } else if (this.data.battery > 20) this.warned = false;
+    if (m === "PLAYING") {
+      const near = this.ai.active ? Math.max(0, 1 - this.ai.pos.distanceTo(this.player.pos) / 20) : 0;
+      const hit = this.tension.update(dt, {
+        moving: this.player.speed > 0.2, running: this.player.running,
+        litInDark: this.flashlight.on && this.data.battery > 0 && this.data.zone !== "surface",
+        danger: near, chased: this.ai.chasing, quiet: !!this.director.running || this.entitySpawningDisabled,
+      });
+      if (hit) playCue(this.audio, hit.cue, hit.variant, this.player.pos, this.forward());
+    }
+
     // the closer it is, the clearer you hear it
     this.voiceT -= dt;
     if (live && this.ai.active && this.voiceT < 0) {
@@ -1732,7 +1842,7 @@ export class Game implements Host {
     this.player.shake = Math.max(0, this.player.shake - dt * 1.3);
     const near = this.ai.active ? Math.max(0, 1 - this.ai.pos.distanceTo(this.player.pos) / 16) : 0;
     this.audio.listener(this.camera);
-    this.audio.update(dt, { zone: this.data.zone, danger: near, chase: this.ai.chasing, hidden: this.mode === "HIDING", playing: live, tired: 1 - this.player.stamina });
+    this.audio.update(dt, { zone: this.data.zone, danger: near, chase: this.ai.chasing, hidden: this.mode === "HIDING", playing: live, tired: this.tension.winded * 0.9 + 1 - this.player.stamina });
     if (live) this.damage += (((this.ai.chasing ? 0.35 : 0) + (this.mode === "HIDING" ? near * 0.3 : 0)) - this.damage) * Math.min(1, dt * 3);
     if (this.pendingSave && this.mode === "PLAYING" && !this.ai.chasing && !this.director.running && !this.hands.busy) this.flushSave();
   }
@@ -1744,6 +1854,7 @@ export class Game implements Host {
     fog.color.set(look.fog);
     (this.scene.background as THREE.Color).set(outdoor ? 0x0a121c : look.fog);
     if (dt) fog.density = outdoor ? 0.018 : look.density;
+    if (this.qaNoFog) fog.density = 0;
     const red = d.redAlert > 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
     this.hemi.color.set(red ? 0x7a2018 : look.sky);

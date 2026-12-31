@@ -1,3 +1,9 @@
+import { cheats, registerHost, takeLaunch, type QaHost } from "../qa/host";
+import { openSecretSettings } from "../qa/open";
+import type { Scenario } from "../qa/catalog";
+import { Tension } from "../horror/Tension";
+import { playCue } from "../horror/cues";
+import { journalView } from "../journal/view";
 import { stepProps, type Pusher } from "./physics";
 import * as THREE from "three";
 import "./chapter2.css";
@@ -24,6 +30,8 @@ import { Human } from "./actors";
 import { loadPeople, makeKiller, Person } from "./npc";
 import { Killer } from "./killer";
 import { Viewmodel } from "./viewmodel";
+import { addTraces, TRACE_IDS } from "./traces";
+import { equipState } from "../player/equipment";
 import { Sound } from "./sound";
 import * as cine from "./cinematics";
 import { Hunt } from "./creatures";
@@ -31,7 +39,7 @@ import { disturb, waterUniforms } from "./water";
 import { tr } from "./strings";
 import {
   DEADLINE, ENDING_IDS, KILLER_CLUES, MISSIONS, REQUIRED_EVIDENCE, SECRETS, confrontStep, currentMission, evidenceComplete,
-  gateEnding, newData, simpReady, trueReady, type Ch2Data, type ConfrontChoice, type EndingId, type Zone2,
+  ZONES, gateEnding, newData, simpReady, speakerLabel, trueReady, type Ch2Data, type ConfrontChoice, type EndingId, type Zone2,
 } from "./story";
 import { Store } from "./save";
 import { Multiplayer } from "../net/Multiplayer";
@@ -178,7 +186,7 @@ export class Chapter2 {
     return tr(key, this.settings.language);
   }
   say(key: string, sec = 4) {
-    if (this.settings.subtitles && !this.skipping) this.ui.subtitle(this.t(key), sec);
+    if (this.settings.subtitles && !this.skipping) this.ui.subtitle(speakerLabel(this.t(key), this.data.flags), sec);
   }
   toast(key: string) {
     this.ui.toast(this.t(key));
@@ -218,6 +226,7 @@ export class Chapter2 {
       for (const d of Object.values(l.doors)) if (d.brace) d.brace.col.door = "brace";
       if (Object.values(l.doors).some((d) => d.brace)) this.navs[l.id] = new NavGrid(l.colliders, ...l.bounds);
     }
+    addTraces(this.levels);
     this.killerBody = makeKiller();
     this.killerBody.root.visible = false;
     this.scene.add(this.killerBody.root);
@@ -263,12 +272,16 @@ export class Chapter2 {
     else this.showMenu();
     if (this.disposed) return;
     (window as any).__ch2 = this;
+    this.unregisterQa = registerHost(this.qaHost());
+    const scenario = this.mp ? null : takeLaunch(2);
+    if (scenario) this.qaRun(scenario);
     if (new URLSearchParams(location.search).has("debug")) (window as any).__cine = cine;
     this.clock.getDelta();
     this.loop();
   }
 
   dispose() {
+    this.unregisterQa?.();
     this.disposed = true;
     this.coop.dispose();
     this.mp?.detach();
@@ -659,6 +672,7 @@ export class Chapter2 {
       this.applySettings();
       edit();
     });
+    p.append(button(this.settings.language === "vi" ? "Cài đặt bí mật" : "Secret settings", openSecretSettings, "btn small"));
     p.append(button(this.t("customize"), edit, "btn small"), button(this.t("back"), back, "btn small"));
     this.ui.open("dim-bg", p);
   }
@@ -742,6 +756,12 @@ export class Chapter2 {
   }
 
   private resetRun() {
+    this.tension.reset();
+    this.hands.stop();
+    this.clearCarry();
+    this.hands.torch = equipState(this.data.inv.includes("torch"), false);
+    this.hands.snapTorch();
+    this.hands.flashlight.on = true;
     this.ui.close();
     this.ui.fade(0);
     this.ui.clearText();
@@ -823,7 +843,7 @@ export class Chapter2 {
     const k = this.level.look;
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.set(k.fog);
-    fog.density = k.density;
+    fog.density = this.qaNoFog ? 0 : k.density;
     (this.scene.background as THREE.Color).set(k.bg);
     this.hemi.color.set(k.sky);
     this.hemi.groundColor.set(k.ground);
@@ -848,7 +868,11 @@ export class Chapter2 {
     if (zone === "lobby") cine.residents(this);
     if (zone === "court" && this.flag("seen_court")) this.after(1.2, () => this.say("courtIn", 5));
     if (zone === "lobby") { this.flag("at_lobby"); if (this.flag("ding")) this.sound.ding(); }
-    if (zone === "parking" && this.flag("at_parking")) this.after(2, () => { this.say("hunt", 5); this.sound.pa(); });
+    if (zone === "parking" && this.flag("at_parking")) this.after(2, () => {
+      // she cannot know "he" is moving again before ever learning of him
+      this.say(this.data.flags.saw_cctv || this.data.flags.first_contact ? "hunt" : "huntUnknown", 5);
+      this.sound.pa();
+    });
     if (zone === "f7") {
       this.flag("at_f7");
       if (!d.flags.saw_cctv && this.flag("glimpse")) {
@@ -973,8 +997,156 @@ export class Chapter2 {
   interact() {
     const a = this.focus;
     if (!a || this.camOn || this.coop.blocksInteract || !this.isActive(a)) return;
+    const pickup = !!a.mesh && (a.id.startsWith("w_") || (a.id.startsWith("take_") && !!this.data.flags.read_notice));
+    if (pickup) {
+      // nothing changes hands until the fingers reach the object
+      if (this.hands.busy) return;
+      const zone = this.data.zone;
+      return this.hands.play("reach", {
+        target: a.pos.clone(),
+        onContact: () => {
+          if (this.data.zone !== zone || this.mode !== "PLAY" || !this.isActive(a)) return;
+          this.carry(a.mesh!);
+          this.use(a.id);
+        },
+      });
+    }
     this.hands.play(this.level.doors[a.id] ? "door" : "reach", { target: a.pos.clone() });
     this.use(a.id);
+  }
+
+  readonly tension = new Tension();
+  private stepTension(dt: number) {
+    const k = this.killer;
+    const danger = k.active ? Math.max(0, 1 - k.pos.distanceTo(this.player.pos) / 20) : 0;
+    const zone = this.data.zone;
+    const hit = this.tension.update(dt, {
+      moving: this.player.speed > 0.2, running: this.player.running,
+      litInDark: this.hands.flashlight.on && this.data.inv.includes("torch") && (zone === "f7" || zone === "f12" || zone === "parking" || zone === "depths"),
+      danger, chased: this.hunted() || !!this.chase, quiet: zone === "office" || zone === "flat" || zone === "drain",
+    });
+    if (!hit) return;
+    playCue(this.sound.audio, hit.cue, hit.variant, this.player.pos, this.forward());
+    // long light in one dark place: the nearest lamp gives out for a moment
+    if (hit.cue === "light") {
+      const lamp = [...this.level.lamps].filter((l) => !l.off).sort((a, b) => a.pos.distanceTo(this.player.pos) - b.pos.distanceTo(this.player.pos))[0];
+      if (lamp) { lamp.off = true; this.after(1.6, () => (lamp.off = false)); }
+    }
+  }
+
+  // ------------------------------------------------------------ QA test session (see src/qa)
+  private unregisterQa?: () => void;
+  private qaNoFog = false;
+
+  private qaRun(s: Extract<Scenario, { chapter: 2 }>) {
+    const d = s.data();
+    this.sound.init();
+    Store.save(d);
+    this.data = d;
+    this.resetRun();
+    this.killer.despawn();
+    this.mode = "PLAY";
+    this.enter(d.zone, [d.pos[0], d.pos[1], d.yaw], false);
+    this.ui.showHud(true);
+    const action = s.action ?? "";
+    if (action === "office") cine.office(this);
+    else if (action === "payment" || (!action && d.zone === "office" && !d.flags.paid)) cine.payment(this);
+    else if (action === "homecoming") cine.homecoming(this);
+    else if (action === "notice") cine.notice(this);
+    else if (action === "resident") cine.residentTalk(this);
+    else if (action === "confront") this.startConfrontation();
+    else if (action === "confrontTape" || action.startsWith("choice:")) {
+      const [, step = "1", choice = ""] = action.split(":");
+      this.startConfrontation();
+      this.skip();
+      if (action === "confrontTape") this.answer(0, "tape");
+      else if (step === "0") this.answer(0, choice as ConfrontChoice);
+      else {
+        this.answer(0, "tape");
+        this.skip();
+        this.answer(1, choice as ConfrontChoice);
+      }
+    } else if (action === "collapse") { this.flag("chase_started"); cine.collapse(this); }
+    else if (action === "wake") cine.wake(this);
+    else if (action === "gate" || action === "hatch") this.use(action);
+    else if (action === "deepFile") this.use("deep_file");
+    else if (action === "end_true") cine.trueEnding(this);
+    else if (action.startsWith("end_")) this.finish(action.slice(4) as EndingId);
+    // asked for only now: a late pointer lock must not land on top of a dialog (choices lock in answer())
+    if ((this.mode as string) === "PLAY" && !action.startsWith("choice:")) this.lock();
+  }
+
+  private qaHost(): QaHost {
+    return {
+      chapter: 2,
+      inRoom: () => !!this.mp,
+      language: () => this.settings.language,
+      setLanguage: (l) => { this.settings.language = l; this.applySettings(); this.hudKey = ""; },
+      data: () => this.mode === "MENU" || !this.level ? Store.load() : { ...this.data, pos: [this.player.pos.x, this.player.pos.z], yaw: this.player.yaw },
+      info: () => [["mode", this.mode], ["zone", this.data.zone], ["pos", `${this.player.pos.x.toFixed(1)}, ${this.player.pos.z.toFixed(1)}`], ["mission", currentMission(this.data).id], ["killer", this.killer.active ? this.killer.state : "-"], ["torch", this.hands.torch]],
+      waypoints: () => ZONES.map((zone) => ({ id: zone, go: () => {
+        if (this.mode === "MENU") return;
+        this.resetRun();
+        this.chase = null;
+        this.mode = "PLAY";
+        this.enter(zone, "start", false);
+        this.ui.showHud(true);
+      } })),
+      say: (key) => this.say(key, 6),
+      tool: (name) => {
+        if (this.mode === "MENU") return false;
+        if (name === "skip") { if (this.mode !== "CINE") return false; this.skip(); return true; }
+        if (name === "heal") { this.hurtT = 0; this.damageEl.style.opacity = "0"; this.guard = 100; this.player.stamina = 1; }
+        else if (name === "hurt" || name === "critical") { this.hurtT = name === "hurt" ? 20 : 40; this.damageEl.style.opacity = name === "hurt" ? "0.6" : "1"; this.player.shake = 1; }
+        else if (name === "die") this.die();
+        else if (name === "torch") {
+          const has = this.data.inv.includes("torch");
+          this.data.inv = has ? this.data.inv.filter((i) => i !== "torch") : [...this.data.inv, "torch"];
+          this.hands.flashlight.on = !has;
+          this.syncProps();
+        } else if (name === "reset") {
+          this.ui.close();
+          this.resetRun();
+          this.mode = "PLAY";
+          this.enter(this.data.zone, "start", false);
+          this.damageEl.style.opacity = "0";
+        } else return false; // this chapter's torch has no battery
+        return true;
+      },
+      fx: (name, on) => {
+        if (name === "overlay") this.container.classList.toggle("qa-no-overlay", !on);
+        else if (name === "bloom") this.bloom.enabled = on;
+        else {
+          this.qaNoFog = !on;
+          (this.scene.fog as THREE.FogExp2).density = on ? this.level?.look.density ?? 0.02 : 0;
+        }
+      },
+    };
+  }
+
+  private carried: { o: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
+  /** a short-lived copy of a picked up object, flying from where it lay to her hand */
+  private carry(mesh: THREE.Object3D) {
+    const o = mesh.clone();
+    mesh.getWorldPosition(o.position);
+    mesh.getWorldQuaternion(o.quaternion);
+    mesh.getWorldScale(o.scale);
+    this.scene.add(o);
+    this.carried.push({ o, from: o.position.clone(), t: 0 });
+  }
+  private stepCarry(dt: number) {
+    for (const c of [...this.carried]) {
+      c.t += dt / 0.38;
+      const k = THREE.MathUtils.smoothstep(Math.min(1, c.t), 0, 1);
+      c.o.position.lerpVectors(c.from, this.camera.localToWorld(new THREE.Vector3(-0.2, -0.36, -0.42)), k);
+      if (c.t >= 1) {
+        c.o.removeFromParent();
+        this.carried.splice(this.carried.indexOf(c), 1);
+      }
+    }
+  }
+  private clearCarry() {
+    for (const c of this.carried.splice(0)) c.o.removeFromParent();
   }
 
   /** every interaction in the chapter, by object id */
@@ -1001,7 +1173,8 @@ export class Chapter2 {
       });
     };
     const take = (item: string) => {
-      if (!d.flags.read_notice) return this.say("notYet");
+      if (!d.flags.read_notice) return this.say(d.flags.packed ? "checkPhone" : "notYet");
+      if (d.inv.includes(item)) return;
       d.inv.push(item);
       this.sound.audio.pickup();
       this.toast(item === "camera" ? "camItem" : "torchItem");
@@ -1031,6 +1204,10 @@ export class Chapter2 {
       this.syncProps();
       return this.save();
     }
+    if ((TRACE_IDS as readonly string[]).includes(id)) {
+      this.flag(id);
+      return this.say(id + "_t", 7);
+    }
     switch (id) {
       case "payment": return d.flags.paid ? doc("payTitle", "payBody") : cine.payment(this);
       case "office_exit":
@@ -1039,6 +1216,7 @@ export class Chapter2 {
         return this.travel("flat", "start", () => cine.homecoming(this));
       case "boxes": case "laptop": case "suitcase": return packing(id);
       case "phone":
+        if (this.hunted()) return this.say("notNow");
         if (!d.flags.packed) return this.say("notYet");
         this.sound.paper();
         this.modal(this.t("noticeTitle"), this.t("notice"), [[this.t("close"), () => {
@@ -1098,7 +1276,10 @@ export class Chapter2 {
         this.noise(this.player.pos.clone(), 20);
         return this.save("relay");
       case "gate": return this.useGate();
-      case "resident": return cine.residentTalk(this);
+      case "resident":
+        if (this.hunted()) return this.say("notNow");
+        if (d.flags.met_resident) return this.say("residentAgain", 5);
+        return cine.residentTalk(this);
       case "hatch":
         if (!trueReady(d)) return this.say("hatchLocked");
         this.save("hatch", false);
@@ -1108,6 +1289,11 @@ export class Chapter2 {
         this.modal(this.t("deepFile"), this.t("deepFileText"), [[this.t("close"), () => { this.ui.close(); cine.trueEnding(this); }]]);
         return;
     }
+  }
+
+  /** he is on her: no conversations or phone calls */
+  hunted() {
+    return this.killer.active && (this.killer.state === "CHASE" || this.killer.state === "ATTACK");
   }
 
   private focusLabel(id: string) {
@@ -1265,34 +1451,23 @@ export class Chapter2 {
     if (this.coop.isDown || this.coop.isDragging) return;
     if (this.mode !== "PLAY") return;
     const d = this.data;
-    const p = el("div", "panel c2-journal");
-    p.append(el("h2", "", this.t("journal")));
     const gear = [...d.inv.map((i) => (i === "camera" ? "camItem" : "torchItem")), ...(d.weapon ? [d.weapon === "w_bat" ? "bat" : d.weapon === "w_wrench" ? "wrench" : "extinguisher"] : [])];
-    p.append(el("h3", "", this.t("inventory")), el("p", "c2-gear", gear.map((g) => this.t(g)).join(" · ") || this.t("none")));
     const have = REQUIRED_EVIDENCE.filter((e) => d.evidence.includes(e)).length;
-    p.append(el("h3", "", `${this.t("evidenceTab")} · ${have}/${REQUIRED_EVIDENCE.length} ${this.t("required")}`));
-    const grid = el("div", "c2-grid");
-    for (const e of d.evidence) {
-      const card = el("figure");
-      if (d.photos[e]) {
-        const img = el("img") as HTMLImageElement;
-        img.src = d.photos[e];
-        img.alt = this.t(e);
-        card.append(img);
-      }
-      card.append(el("figcaption", "", `<b>${(REQUIRED_EVIDENCE.includes(e) ? "★ " : "") + this.t(e)}</b><span>${this.t(e + "_d")}</span>`));
-      grid.append(card);
-    }
-    if (!d.evidence.length) grid.append(el("p", "dim", this.t("none")));
-    p.append(grid, el("h3", "", this.t("cluesTab")));
-    const titles: Record<string, string> = { kc_drawing: "drawing", kc_letter: "letter", kc_photo: "photo", kc_tape: "tape", sc_blueprint: "blueprint", sc_symbol: "symbol", sc_recording: "recording" };
-    for (const k of [...d.clues, ...d.secrets].filter((k) => [...KILLER_CLUES, ...SECRETS].includes(k))) {
-      const det = el("details");
-      det.append(el("summary", "", this.t(titles[k])), el("p", "c2-body", this.t(titles[k] + "Text")));
-      p.append(det);
-    }
-    if (d.flags.saw_map) p.append(el("h3", "", this.t("map")), el("p", "c2-body", this.t("mapText")));
-    p.append(button(this.t("close"), () => this.resume(), "btn small"));
+    const header: Node[] = [
+      el("h3", "", this.t("inventory")),
+      el("p", "c2-gear", gear.map((g) => this.t(g)).join(" · ") || this.t("none")),
+      el("p", "dim", `${this.t("evidenceTab")} · ${have}/${REQUIRED_EVIDENCE.length} ${this.t("required")}`),
+    ];
+    const p = journalView({
+      source: { chapter: 2, data: d }, lang: this.settings.language, header, cls: "c2-journal",
+      close: () => this.resume(),
+      onFlag: (flag) => {
+        d.flags[flag] = true;
+        // keep the note even if she dies before the next checkpoint, without moving the checkpoint
+        const saved = this.mp ? null : Store.load();
+        if (saved) { saved.flags[flag] = true; Store.save(saved); }
+      },
+    });
     this.mode = "MODAL";
     this.player.keys.clear();
     this.unlock();
@@ -1302,6 +1477,7 @@ export class Chapter2 {
   toggleLight() {
     if (!this.data.inv.includes("torch")) return;
     this.hands.flashlight.on = !this.hands.flashlight.on;
+    this.hands.clickTorch();
     this.sound.audio.click();
   }
 
@@ -1357,7 +1533,7 @@ export class Chapter2 {
 
   private struck() {
     const p = this.player;
-    if (this.coop.isDown) return;
+    if (this.coop.isDown || cheats.god) return;
     if (this.blocking && this.guard > 0 && !this.hiding) {
       this.guard = Math.max(0, this.guard - (this.data.weapon ? 45 : 70));
       this.killer.stun(this.data.weapon ? 2.6 : 1.3, p.pos);
@@ -1365,6 +1541,7 @@ export class Chapter2 {
       p.shake = 0.7;
       return this.toast(this.guard > 0 ? "blocked" : "guardLow");
     }
+    this.tension.scare();
     this.sound.impact(p.pos);
     p.shake = 1.2;
     this.damageEl.style.opacity = "1";
@@ -1395,7 +1572,7 @@ export class Chapter2 {
 
   private enterHide(id: string) {
     const h = this.level.hides[id];
-    this.killer.sawHide = this.killer.active && this.killer.canSee({ pos: this.player.pos, eye: 1.6, crouching: this.player.crouching, flashlight: this.hands.flashlight.on, hidden: false });
+    this.killer.sawHide = this.killer.active && this.killer.canSee({ pos: this.player.pos, eye: 1.6, crouching: this.player.crouching, flashlight: this.hands.flashlight.on && this.data.inv.includes("torch"), hidden: false });
     this.hiding = { id, t: 0 };
     this.mode = "HIDE";
     this.camOn = this.blocking = false;
@@ -1487,6 +1664,7 @@ export class Chapter2 {
     this.killerBody.root.visible = c.z < 5;
     this.killerBody.place(p.x * 0.6, Math.min(4.5, c.z), 0);
     this.killerBody.speed = 3.5;
+    if (cheats.god) c.z = Math.max(c.z, p.z + 3);
     if (c.z - p.z < 1) {
       this.sound.impact(p);
       this.damageEl.style.opacity = "1";
@@ -1592,6 +1770,7 @@ export class Chapter2 {
     this.skipBtn.classList.toggle("hidden", mode !== "CINE" || (this.cine?.duration ?? 0) < 2);
     if (mode === "PAUSE" || mode === "MODAL" || mode === "LOADING") return;
     this.time += dt;
+    if (cheats.stamina) this.player.stamina = 1;
     const live = mode === "PLAY" || mode === "HIDE";
     const l = this.level;
 
@@ -1652,6 +1831,8 @@ export class Chapter2 {
     if (this.killerBody.root.visible) this.killerBody.update(dt);
     for (const a of this.cineActors) a.update(dt);
     this.stepClutter(dt);
+    this.stepCarry(dt);
+    if (mode === "PLAY") this.stepTension(dt);
 
     // defence timers
     this.attackCd = Math.max(0, this.attackCd - dt);
@@ -1809,7 +1990,8 @@ export class Chapter2 {
       this.viewfinder.dataset.text = hit ? this.t("nearEvidence") : "";
     }
     this.handPass.enabled = showHands && !inFinder;
-    f.visible = torch && this.vm.raise < 0.05;
+    // the camera needs both hands: the torch is put away while she frames a shot
+    this.hands.torch = equipState(torch, this.vm.raise > 0.05);
     this.hands.update(dt, this.camera, { speed: this.player.speed, running: this.player.running, stepPhase: this.player.stepPhase, lampColor: this.hemi.color, lampLevel: 0.4, reduce: this.settings.bob < 0.5 });
     this.vm.update(dt, this.camera, { swing: this.attackT, blocking: this.blocking });
     f.distance = Math.min(this.beamReach(), this.focus ? 1.8 : 7);
@@ -1847,14 +2029,14 @@ export class Chapter2 {
         this.ui.objective({ id: m.id, title: under ? this.t("e_unknown_below") : `${n}. ${this.t(m.id)}`, desc: "", groups: [{ items }] }, true);
         this.counter.textContent = `📷 ${have}/${REQUIRED_EVIDENCE.length}`;
       }
-      this.ui.battery(100, 0, f.on, this.player.stamina);
+      this.ui.battery(100, 0, f.on, this.player.stamina, torch);
     }
     this.ui.showHud(show);
 
     // audio mix follows danger
     const k = this.killer;
     const danger = k.active ? Math.max(0, 1 - k.pos.distanceTo(this.player.pos) / 16) : this.chase ? 0.9 : 0;
-    this.sound.update(dt, this.camera, { zone: this.data.zone, danger, chase: k.state === "CHASE" || k.state === "ATTACK" || !!this.chase, hidden: !!this.hiding, playing: live, tired: 1 - this.player.stamina });
+    this.sound.update(dt, this.camera, { zone: this.data.zone, danger, chase: k.state === "CHASE" || k.state === "ATTACK" || !!this.chase, hidden: !!this.hiding, playing: live, tired: this.tension.winded * 0.9 + 1 - this.player.stamina });
   }
 
   /** distance to whatever the torch is pointing at, so close walls do not burn out */

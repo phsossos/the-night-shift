@@ -36,7 +36,7 @@ const VI: Record<string, string> = {
   "Could not join. Check that the server is running and the room is not full.": "Không vào được. Hãy kiểm tra máy chủ đang chạy và phòng chưa đầy.",
   "Up to 4 players. Shared objectives, collected items and doors sync for the room. Keep the same room code to play together.": "Tối đa 4 người. Nhiệm vụ, vật phẩm đã nhặt và trạng thái cửa được đồng bộ trong phòng. Hãy dùng cùng mã phòng để chơi cùng nhau.",
   "Connection interrupted — reconnecting…": "Kết nối bị gián đoạn — đang kết nối lại…",
-  "Secret settings": "Cài đặt bí mật", "UNLOCK": "MỞ KHÓA", "Incorrect password.": "Sai mật khẩu.",
+  "Secret settings": "Cài đặt bí mật", "Battery is still charged.": "Pin vẫn còn đầy.", "UNLOCK": "MỞ KHÓA", "Incorrect password.": "Sai mật khẩu.",
   "Design, code, procedural models & audio: built with Three.js and WebAudio.": "Thiết kế, mã nguồn, mô hình và âm thanh: được xây dựng bằng Three.js và WebAudio.",
   "Step back [Esc]": "Lùi lại [Esc]", "RELEASE ": "MỞ ",
   "It sees me!": "Nó thấy mình rồi!",

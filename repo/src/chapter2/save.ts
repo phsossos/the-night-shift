@@ -1,3 +1,4 @@
+import { gameStorage } from "../qa/storage";
 import { ENDING_IDS, sanitize, type Ch2Data, type EndingId } from "./story";
 
 // Separate keys: Chapter 1 saves (tls.save / tls.endings) are never touched.
@@ -6,14 +7,14 @@ export const K_END = "tls.ch2.endings";
 
 function read(key: string): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
+    return JSON.parse(gameStorage.getItem(key) ?? "null");
   } catch {
     return null;
   }
 }
 function write(key: string, v: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(v));
+    gameStorage.setItem(key, JSON.stringify(v));
     return true;
   } catch {
     return false;
@@ -27,7 +28,7 @@ export const Store = {
     if (!write(K_SAVE, d)) write(K_SAVE, { ...d, photos: {} });
   },
   clear() {
-    try { localStorage.removeItem(K_SAVE); } catch { /* storage unavailable */ }
+    try { gameStorage.removeItem(K_SAVE); } catch { /* storage unavailable */ }
   },
   endings(): EndingId[] {
     const e = read(K_END);

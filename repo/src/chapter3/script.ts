@@ -54,7 +54,7 @@ export const SCENES: Record<string, Scene> = {
       l("an", "Xem cái này trước đã.", "Look at this first.", { emo: "guilt", act: { an: "photo" }, shot: "photo", react: { me: "focused" }, pause: 1.6 }),
       l("an", "…Linh. Em gái tao. Tao tưởng nó chết rồi. Nhưng hồ sơ nói nó vẫn có thể còn sống. Ngay bên dưới thị trấn này.", "…Linh. My sister. I thought she was dead. But the file says she might still be alive. Right beneath this town.", { emo: "guilt+sad", shot: "xclose", react: { me: "sad+suspicious" }, pause: 1.4 }),
       l("me", "Tại sao tôi phải tin lời một kẻ giết người?", "Why should I believe a murderer?", { emo: "suspicious+angry", act: { me: "shake" }, shot: "close", react: { an: "guilt" } }),
-      l("an", "Đừng tin tao. Cứ nhìn tờ giấy trong túi cô đi. “Meridian — Cơ sở Hai.”", "Don't believe me. Look at the paper in your pocket. “Meridian — Site Two.”", { emo: "determined", act: { an: "lookdown" }, shot: "ots" }),
+      l("an", "Đừng tin tao. Cứ nhớ lại tờ giấy người ta thấy trong túi vật chứng của cô. “Meridian — Cơ sở Hai.”", "Don't believe me. Remember the page they found in your evidence bag. “Meridian — Site Two.”", { emo: "determined", act: { an: "lookdown" }, shot: "ots" }),
       l("me", "Được. Tôi sẽ đi vì cô ấy, không phải vì anh.", "All right. I'll go for her. Not for you.", { emo: "determined+suspicious", act: { me: "nod" }, shot: "two", react: { an: "relief" } }),
     ],
   },

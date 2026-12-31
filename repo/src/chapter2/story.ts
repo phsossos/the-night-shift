@@ -85,6 +85,11 @@ export function confrontStep(d: Ch2Data, step: number, choice: ConfrontChoice): 
   return choice === "cooperate" ? "simp" : "hostile";
 }
 
+/** Until he has introduced himself, subtitles must not name the man in the raincoat. */
+export function speakerLabel(text: string, flags: Record<string, boolean>): string {
+  return flags.confronted || flags.knows_name || !text.startsWith("AN:") ? text : (/[À-ỹ]/.test(text) ? "HẮN:" : "HIM:") + text.slice(3);
+}
+
 export interface Mission { id: string; items: string[]; done(d: Ch2Data): boolean[] }
 const f = (d: Ch2Data, k: string) => !!d.flags[k];
 

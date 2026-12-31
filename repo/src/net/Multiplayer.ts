@@ -1,3 +1,4 @@
+import { qaActive } from "../qa/storage";
 import * as THREE from "three";
 import { HttpRoom } from "./transport";
 import { VoiceChat } from "./VoiceChat";
@@ -163,6 +164,7 @@ export class Multiplayer {
 
   /** Resolves with the room spawn selected by the server (anchored to the first player). */
   async join(name: string, code: string): Promise<JoinSpawn> {
+    if (qaActive()) throw new Error("Co-op is disabled during a QA test session. Exit the test session first.");
     this.leave();
     const attempt = ++this.attempt;
     this.sharedWorld = emptySharedWorld();

@@ -43,6 +43,11 @@ export function idlePose(side: 1 | -1): HandPose {
     : pose(V(-0.29, -0.345, -0.43), orient(V(0.3, 0.3, -0.9), V(-0.75, 0.6, -0.1)), C.relaxed, -1);
 }
 
+/** The right hand with nothing in it: relaxed and low, mirroring the left. */
+export function emptyRightPose(): HandPose {
+  return pose(V(0.29, -0.43, -0.41), orient(V(-0.3, 0.3, -0.9), V(0.75, 0.6, -0.1)), C.relaxed, 1);
+}
+
 export const ACTIONS: Record<HandAction, { dur: number; contact: number }> = {
   none: { dur: 0.1, contact: 0 },
   reach: { dur: 0.75, contact: 0.45 },
