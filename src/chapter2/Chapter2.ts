@@ -240,8 +240,8 @@ export class Chapter2 {
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 90 });
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.04;
-    const n = this.settings.quality === "low" || this.settings.quality === "mobile" ? 6 : 10;
-    for (let i = 0; i < n; i++) {
+    // all lamps exist; applySettings shows as many as the preset allows
+    for (let i = 0; i < 10; i++) {
       const p = new THREE.PointLight(0xffffff, 0, 10, 1.5);
       this.pool.push(p);
       this.scene.add(p);
@@ -250,15 +250,6 @@ export class Chapter2 {
     this.scene.add(f.light, f.target, f.cone);
     this.composer = new EffectComposer(r);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    if (this.settings.quality === "high") {
-      try {
-        this.ao = new GTAOPass(this.scene, this.camera, 640, 360);
-        this.ao.blendIntensity = 0.7;
-        this.composer.addPass(this.ao);
-      } catch (err) {
-        console.warn("Ambient occlusion unavailable", err);
-      }
-    }
     this.handPass = new RenderPass(this.hands.scene, this.camera);
     this.handPass.clear = false;
     this.handPass.clearDepth = true;
@@ -313,16 +304,34 @@ export class Chapter2 {
     const shadows = s.quality !== "low" && !mobile;
     const recompile = this.renderer.shadowMap.enabled !== shadows;
     this.renderer.shadowMap.enabled = shadows;
-    this.pool.forEach((l, i) => (l.visible = !mobile || i < MOBILE.lamps.ch2));
+    const lamps = mobile ? MOBILE.lamps.ch2 : s.quality === "low" ? 6 : this.pool.length;
+    this.pool.forEach((l, i) => (l.visible = i < lamps));
     this.camera.far = mobile ? MOBILE.far.ch2 : 420;
     this.camera.updateProjectionMatrix();
     applyMaterialBudget([this.scene, this.hands.scene], mobile, recompile);
     this.cullT = 0;
     if (!mobile) for (const l of Object.values(this.levels ?? {})) cullSmall(l.group, this.camera.position, false);
+    // the planar mirror costs a second render pass: High only
+    const mirror = this.levels?.court.group.getObjectByName("pool_mirror");
+    const still = this.levels?.court.group.getObjectByName("pool_flat");
+    if (mirror && still) {
+      mirror.visible = s.quality === "high";
+      still.visible = !mirror.visible;
+    }
     // thin out the drizzle
     this.scene.traverse((o) => {
       if (o.name === "drizzle") (o as THREE.LineSegments).geometry.setDrawRange(0, mobile ? Math.floor((o as THREE.LineSegments).geometry.getAttribute("position").count / 8) * 2 : Infinity);
     });
+    // created on first use, so switching up to High mid-game looks the same as starting there
+    if (s.quality === "high" && !this.ao && this.composer) {
+      try {
+        this.ao = new GTAOPass(this.scene, this.camera, 640, 360);
+        this.ao.blendIntensity = 0.7;
+        this.composer.insertPass(this.ao, 1);
+      } catch (err) {
+        console.warn("Ambient occlusion unavailable", err);
+      }
+    }
     if (this.ao) this.ao.enabled = s.quality === "high";
     this.resize();
   }

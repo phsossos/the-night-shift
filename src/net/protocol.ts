@@ -1,5 +1,6 @@
 /** Shared by the browser client and the /api/mp room. Plain constants, types and pure helpers only. */
 import type { Zone2 } from "../chapter2/story";
+import type { Zone3 } from "../chapter3/story";
 import type { Condition } from "../coop/rules";
 export const MAX_PLAYERS = 4;
 export const SEND_HZ = 20;
@@ -57,7 +58,7 @@ export interface PlayerUpdate {
   y: number;
   yaw: number;
   pitch: number;
-  zone: ZoneName | Zone2;
+  zone: ZoneName | Zone2 | Zone3;
   crouch: boolean;
   running: boolean;
   flashlight: boolean;

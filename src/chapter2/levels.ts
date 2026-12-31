@@ -154,11 +154,15 @@ function court(high: boolean) {
     b.box(m("coolLamp"), x, 0.05, z, w + 0.04, 0.03, d + 0.04);
   }
   b.collide(0, cz, poolW + 0.6, poolD + 0.6, 0, 0.6);
-  if (high) {
-    const r = mirrorPool(poolW, poolD);
-    r.position.set(0, 0.26, cz);
-    l.group.add(r);
-  } else l.group.add(waterPlane(poolW, poolD, 0, 0.26, cz, { color: 0x0b3440, opacity: 1, rain: 0.6 }));
+  // both pool surfaces exist: the graphics preset picks one, also mid-game
+  const mirror = mirrorPool(poolW, poolD);
+  const still = waterPlane(poolW, poolD, 0, 0.26, cz, { color: 0x0b3440, opacity: 1, rain: 0.6 });
+  mirror.name = "pool_mirror";
+  still.name = "pool_flat";
+  mirror.position.set(0, 0.26, cz);
+  mirror.visible = high;
+  still.visible = !high;
+  l.group.add(mirror, still);
   // under-water lights give the pool depth
   for (const x of [-5.5, 5.5]) l.lamp(x, 0.9, cz, 0x3fb8d8, 6, 8);
   b.cyl(m("marble"), 0, 0.5, cz, 1, 0.6, 24);

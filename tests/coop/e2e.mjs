@@ -124,7 +124,7 @@ if (parts.includes("solo")) {
       r.info.autoReset = false;
       r.info.reset();
       g.render();
-      const out = { calls: r.info.render.calls, ratio: r.getPixelRatio(), shadows: r.shadowMap.enabled, lights: g.pool.filter((l) => l.visible).length, mode: g.mode, zone: g.data.zone };
+      const out = { calls: r.info.render.calls, ratio: r.getPixelRatio(), shadows: r.shadowMap.enabled, lights: g.pool.filter((l) => l.visible).length, mode: g.mode, zone: g.data.zone, ao: !!g.ao?.enabled, mirror: !!g.levels.court.group.getObjectByName("pool_mirror")?.visible };
       r.info.autoReset = true;
       return out;
     }, quality);
@@ -132,6 +132,7 @@ if (parts.includes("solo")) {
   }
   console.log("      presets", JSON.stringify(stats));
   check("mobile preset is below low (pixels, draw calls, lights)", stats.mobile.ratio < stats.low.ratio && stats.mobile.calls < stats.low.calls && stats.mobile.lights < stats.low.lights && !stats.mobile.shadows);
+  check("High-only effects follow the preset mid-game (pool mirror, AO)", stats.high.ao && stats.high.mirror && ["medium", "low", "mobile"].every((q) => !stats[q].ao && !stats[q].mirror), stats);
   check("switching presets keeps the session", stats.high.zone === "court" && stats.high.mode === "PLAY" && stats.high.shadows);
   await page.evaluate(() => { const g = window.__ch2; g.settings.quality = "mobile"; g.applySettings(); });
   await page.reload();

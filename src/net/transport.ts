@@ -7,7 +7,7 @@ import type { NetPlayer } from "./protocol";
 const POLL_MS = 60;
 const TIMEOUT_MS = 8000;
 /** only the newest of these is worth sending */
-const LATEST_ONLY = new Set(["update", "entity:state", "world:request", "entity:request", "ch2:request", "voice:set", "coop:body"]);
+const LATEST_ONLY = new Set(["update", "entity:state", "world:request", "entity:request", "ch2:request", "ch3:world", "voice:set", "coop:body"]);
 
 type PlayerRow = NetPlayer & { toJSON(): NetPlayer };
 type Payload = Record<string, unknown>;

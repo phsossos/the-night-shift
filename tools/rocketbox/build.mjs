@@ -1,4 +1,4 @@
-// Rebuilds src/chapter2/people/*.glb from Microsoft Rocketbox (MIT).
+// Rebuilds public/people/*.glb from Microsoft Rocketbox (MIT).
 // Usage: in a scratch dir `npm i fbx2gltf @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions meshoptimizer sharp`,
 // copy this file and Microsoft-Rocketbox's git tree (rb.json) there, then `node build.mjs <out dir>`.
 import fs from "fs";

@@ -1,6 +1,6 @@
 # Asset credits
 
-## Remote player character (`src/assets/explorer.glb`)
+## Remote player character (`public/assets/explorer.glb`)
 Licences below are as recorded by the intermediate repository; the original asset pages were not checked one by one.
 
 | Part | Asset id | Author (from id) | Licence |
@@ -24,10 +24,10 @@ Changes made: garments re-dyed with dust and grain, the suit split into its mesh
 glove weights repaired, animations retargeted. Attribution is not required by CC0.
 
 ## Other assets
-- First-person hand meshes: see `src/assets/HAND_MODEL_LICENSE.md` (MIT).
-- `src/assets/*.jpg`: AI-generated for this project (from the original README).
+- First-person hand meshes: see `public/assets/HAND_MODEL_LICENSE.md` (MIT).
+- `public/assets/*.jpg`: AI-generated for this project (from the original README).
 
-## Chapter 2 3D models (`src/chapter2/models/*.glb`)
+## Chapter 2 3D models (`public/models/*.glb`)
 All from Poly Haven, licence **CC0 1.0** (https://polyhaven.com/license). Attribution is not required; recorded anyway.
 
 | File | Name | Author(s) | Source |
@@ -65,8 +65,8 @@ No image from the visual reference board is included or redistributed.
 ### Characters and animations — Microsoft Rocketbox (MIT)
 https://github.com/microsoft/Microsoft-Rocketbox — Copyright (c) 2020 Microsoft.
 MIT allows commercial use, modification and redistribution; the notice must travel with the files
-(`src/chapter2/people/LICENSE-Rocketbox.md`). 12 avatars and 39 clips, listed with their modifications in
-`src/chapter2/people/sources.json`. Rebuild with `tools/rocketbox/build.mjs`.
+(`public/people/LICENSE-Rocketbox.md`). 12 avatars and 39 clips, listed with their modifications in
+`public/people/sources.json`. Rebuild with `tools/rocketbox/build.mjs`.
 The protagonist is still the existing `explorer.glb`.
 
 Suggested citation: Gonzalez-Franco et al., "The Rocketbox library and the utility of freely available

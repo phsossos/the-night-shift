@@ -92,6 +92,8 @@ export class Multiplayer {
   onPing: (ping: Ping) => void = () => {};
   onCoopNoise: (noise: CoopNoise) => void = () => {};
   onCh2State: (state: Ch2Shared) => void = () => {};
+  /** Chapter 3 relay messages (see server/ch3.ts) */
+  onCh3: (type: string, payload: unknown) => void = () => {};
   ch2State = emptyCh2Shared();
   private ch2Sent = emptyCh2Shared();
   /** hide team mates so a cutscene only ever shows one character */
@@ -132,6 +134,10 @@ export class Multiplayer {
   /** the room's view of this player */
   get self(): NetPlayer | null {
     return this.room?.state.players.get(this.sessionId)?.toJSON() ?? null;
+  }
+  /** true for the one client that simulates shared NPCs */
+  get isEntityOwner() {
+    return this.room ? !!this.sessionId && this.entityOwner === this.sessionId : true;
   }
   send(type: string, payload?: unknown) {
     this.room?.send(type, payload);
@@ -178,6 +184,7 @@ export class Multiplayer {
     room.onMessage("coop:event", (raw: unknown) => this.onCoopEvent(raw as CoopEvent));
     room.onMessage("coop:ping", (raw: unknown) => this.onPing(raw as Ping));
     room.onMessage("coop:noise", (raw: unknown) => this.onCoopNoise(raw as CoopNoise));
+    for (const type of ["ch3:state", "ch3:travel", "ch3:world", "ch3:noise", "ch3:strike"]) room.onMessage(type, (raw: unknown) => this.onCh3(type, raw));
     room.onMessage("ch2:state", (raw: unknown) => {
       const next = emptyCh2Shared();
       mergeCh2Shared(next, raw);

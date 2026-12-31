@@ -2,6 +2,10 @@
 
 3D psychological survival horror (Three.js on Next.js). Single player or co-op for up to 4. No database: progress is saved in the browser (`localStorage`).
 
+## Chapter 3 — Below the Silence
+
+Chapter Selection → Chapter 3 (unlocked by a good Chapter 2 ending). See `CHAPTER-3.md`, `CHAPTER-3-QA.md`, `CHAPTER-3-PERFORMANCE.md` and `ASSET-LICENSES.md`.
+
 ## Which URL to open
 
 | URL | What works |
@@ -17,13 +21,26 @@ One long-running Node process (`next start`) serves the page, the static assets 
 
 The room decides HP, downed state, bleed-out, revive and drag (`src/server/coop.ts`). Positions and the pursuer are simulated by clients (Chapter 1: one elected client; Chapter 2: each client), as before; this is not cheat-proof.
 
+| Part | Hosted on | Address |
+|---|---|---|
+| Frontend + static assets | Render (the same Node process) | https://the-night-shift-q1xg.onrender.com |
+| Multiplayer server | Render (the same Node process) | `POST /api/mp/join`, `/api/mp/sync`, `/api/mp/leave` (same origin) |
+| Health check | Render | `GET /api/health` |
+| Database | none | |
+
+## Deploying an update
+
+Merge or push to the branch Render watches (`main`); `autoDeploy` builds it. Use **git** (`git push`), not GitHub's "Add files via upload": the web upload does not delete removed files and can leave binary assets behind, which is what broke the build and every texture and model in December. `npm run build` now runs the asset check first and fails if a referenced file is missing.
+
+Then verify: `node tools/check-assets.mjs --url https://the-night-shift-q1xg.onrender.com`
+
 ## Deploy
 
-**Render (production, `render.yaml`)**: New → Blueprint → pick this repository → Deploy. For an existing service set Build `npm ci --include=dev && npm run build`, Start `npm start`, Health check `/api/health`, 1 instance, `NODE_VERSION=22.18.0`. The free plan sleeps when idle; the first visit can take about a minute.
+**Render (production, `render.yaml`)**: New → Blueprint → pick this repository → Deploy. For an existing service set Build `npm ci --include=dev && npm run build`, Start `npm start`, Health check `/api/health`, 1 instance, `NODE_VERSION=22.22.0`. The free plan sleeps when idle; the first visit can take about a minute.
 
 Optional variables: `BLEEDOUT_SECONDS` (10–600, default 45), `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL`.
 
-**Cloudflare mirror (optional)**: `npm run deploy` (OpenNext, `wrangler.jsonc`).
+**Cloudflare mirror (optional, single player only)**: build `npx @opennextjs/cloudflare build`, deploy `npx @opennextjs/cloudflare deploy` (`wrangler.jsonc`), Node 22.19 or newer.
 
 ## Co-op survival
 
@@ -52,10 +69,11 @@ Settings → Graphics quality: **Mobile / Ultra Low**, Low, Medium, High. Phone 
 ```bash
 npm ci && npm run build && npm run typecheck && npm run lint
 node tools/check-assets.mjs                      # add --url https://host to check a deployment
-node --test tests/coop/rules.test.mjs tests/chapter2/story.test.mjs
+npm test                                        # co-op rules and story unit tests
 # browser suites (set PLAYWRIGHT_DIR to a folder with playwright installed)
 npx next start -p 3000 & node tests/coop/e2e.mjs solo|coop|mobile
 node tests/chapter2/e2e.mjs                      # also ui, gameplay, clipping, ch1-smoke (start their own server)
+node tests/play.cjs                              # full Chapter 1, both endings (needs next start on :3000)
 ```
 
 Credits: `ASSET_CREDITS.md`. Old patch notes and retired tests: `docs/history/`.

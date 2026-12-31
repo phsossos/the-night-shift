@@ -46,7 +46,7 @@ const common=()=>{
  use('r104');use('insp_104','room_104');sim(14);
  use('r103');use('patient07','got_patient07');use('scratches','saw_scratches');step('after M2 tasks');
  use('west','door_west');walk(-8,-30);g.player.yaw=Math.PI/2;sim(14);
- walk(-16,-30);g.player.pos.set(-18,0,-30);sim(1);sim(14);
+ use('fuse_g1');use('fuse_g2');use('breaker','surf_power');use('equip','door_equip');walk(-17.5,-30);use('tile','tile_lifted');sim(2);walk(-19,-30);sim(6);sim(14);
  if(g.data.zone!=='basement')LOG.push('FAIL no fall '+g.data.zone+' '+g.mode);
  key('KeyF');sim(0.5);step('after fall');
  use('fallroom','door_fallroom');use('lab','door_lab');walk(109,-2);use('staff_badge','got_staff_badge');step('after M4');
