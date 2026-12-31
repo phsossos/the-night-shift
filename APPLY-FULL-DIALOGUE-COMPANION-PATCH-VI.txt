@@ -1,0 +1,31 @@
+THE LAST SHIFT — FULL DIALOGUE + COMPANION COMMANDS PATCH
+
+PATCH INCLUDES
+- Rewritten Chapter 1 narration, horror subtitles, documents and tape recordings.
+- Rewritten Chapter 2 bilingual dialogue and story strings (English + Vietnamese).
+- Rewritten Chapter 3 cinematic dialogue, companion barks and epilogue conversations.
+- The Chapter 3 companion command system from the previous patch (Follow / Wait / Hide), including its multiplayer synchronization.
+- Vietnamese display support for Chapter 1 document and recording text.
+
+INSTALLATION
+1. Close the game/dev server.
+2. Make a backup or commit your current work in GitHub Desktop.
+3. Extract this ZIP into the OUTER project root: the-night-shift (the folder containing the .git directory and the repo folder).
+4. Preserve the folder structure and allow the files to be overwritten.
+   The ZIP paths start with repo/src/..., so do NOT extract it inside the repo folder itself.
+5. Open CMD and run:
+
+   cd repo
+   npm ci --include=dev
+   npm run typecheck
+   npm test
+   npm run build
+
+6. If all checks pass, review the changed files in GitHub Desktop, commit, then Push origin.
+
+IMPORTANT
+- The patch changes dialogue/subtitle text and the associated Chapter 3 companion command files. It does not change puzzle codes, quest IDs, ending conditions, mission flags, map coordinates or Render deployment configuration.
+- English and Vietnamese text are included where the game currently supports localization.
+- No new recorded voice acting is included. Existing audio/voice playback behavior remains unchanged; this patch improves the written dialogue and subtitle content.
+- The dialogue rewrite keeps the existing scene IDs, speaker IDs, acting metadata, emotion cues, camera directions and timing data.
+- If any of the local checks fail, do not push yet. Keep the full terminal output so the error can be diagnosed.

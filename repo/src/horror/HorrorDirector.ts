@@ -123,7 +123,7 @@ export class HorrorDirector {
       g.ai.hear(v(p.x, 0, p.z), 60);
       g.audio.growl(v(185, 1.5, -26), 1.3);
       g.audio.splash(v(185, 0.2, -30));
-      g.ui.subtitle("Something heavy is wading after you. Don't stop — or hide.", 4);
+      g.ui.subtitle("Something heavy is moving through the water behind you. Keep going. If you have to stop, find somewhere to hide.", 4);
     }
   }
 
@@ -148,7 +148,7 @@ export class HorrorDirector {
         // footsteps approaching from behind
         const back = g.forward().negate();
         for (let i = 0; i < 6; i++) setTimeout(() => g.audio.monsterStep(g.player.pos.clone().addScaledVector(back, 6 - i * 0.7).setY(0.2), false), i * 420);
-        g.ui.subtitle("...footsteps. Behind me.", 3);
+        g.ui.subtitle("Footsteps… right behind me.", 3);
         t.finish();
       }
     };
@@ -184,7 +184,7 @@ export class HorrorDirector {
       g.audio.bang(v(2, 1.6, -17.8), 1);
       g.audio.stinger();
       g.player.shake = 0.8;
-      g.ui.subtitle("Something just slapped the other side of the glass.", 3);
+      g.ui.subtitle("Something just hit the other side of the glass.", 3);
     });
     t.at(2.2, () => g.audio.monsterStep(v(0, 0.2, -22), true));
     this.play(t);
@@ -197,7 +197,7 @@ export class HorrorDirector {
     const t = new Timeline(30);
     t.at(1.4, () => {
       g.audio.metal(v(90, 1, -6), 1);
-      g.ui.subtitle("Something metal hit the floor. Behind me.", 3);
+      g.ui.subtitle("A metal object just hit the floor. Right behind me.", 3);
       g.ai.script(at.x, at.z, -Math.PI / 2);
     });
     t.frame = (time, dt) => {
@@ -215,7 +215,7 @@ export class HorrorDirector {
       } else if (time > out + 0.3 && g.ai.state === "SCRIPTED") g.ai.despawn();
       if (out >= 0 && time > out + 2.2) {
         this.mark("first_reveal");
-        g.ui.subtitle("It's gone. It was watching me.", 4);
+        g.ui.subtitle("It's gone. It was waiting for me to look away.", 4);
         g.requestSave("reveal");
         t.finish();
       }
@@ -229,7 +229,7 @@ export class HorrorDirector {
     const t = new Timeline(9, () => g.ai.despawn());
     const from = v(130 - 0.8, 0, -6), to = v(126.3, 0, -7.45);
     g.ai.script(from.x, from.z, -Math.PI / 2);
-    t.at(0.2, () => g.ui.subtitle("A shadow moves past the observation window...", 3));
+    t.at(0.2, () => g.ui.subtitle("A shadow passes the observation window…", 3));
     t.at(3.6, () => g.audio.scrape(v(126.3, 1.6, -8)));
     t.at(6.2, () => {
       g.audio.bang(v(126.3, 1.6, -8), 1.1);
@@ -255,7 +255,7 @@ export class HorrorDirector {
     this.chaseActive = true;
     this.calmT = 0;
     g.audio.alarm();
-    g.ui.subtitle("CONTAINMENT ALERT. It heard that. RUN — break its sight and hide.", 5);
+    g.ui.subtitle("CONTAINMENT ALERT. It heard you. Run, break its line of sight, and hide!", 5);
     const far = g.player.pos.x > 105 ? 84 : 128;
     g.spawnEntity(far, -6, [[84, -6], [99, -6], [114, -6], [127, -6], [86, -11], [124, -1]]);
     g.ai.facing = far < 100 ? Math.PI / 2 : -Math.PI / 2;
@@ -269,7 +269,7 @@ export class HorrorDirector {
     this.mark("sc_sewer");
     const t = new Timeline(8, () => g.ai.despawn());
     g.audio.splash(v(185, 0.2, -24));
-    g.ui.subtitle("Splashing. Behind me.", 3);
+    g.ui.subtitle("Something is splashing behind me.", 3);
     g.ai.script(181, -20.3, Math.PI / 2);
     t.frame = (time, dt) => {
       if (g.ai.state !== "SCRIPTED") return;

@@ -657,7 +657,8 @@ export class UI {
       for (const id of ids) {
         const d = itemDef(id);
         list.append(button(this.tr(d.name), () => {
-          view.innerHTML = `<h3>${this.tr(d.name)}</h3><p>${this.tr(d.desc)}</p>` + (d.text ? `<pre>${this.tr(d.text)}</pre>` : "");
+          const body = this.language === "vi" ? (d.textVi ?? d.text ?? d.desc) : (d.text ?? d.desc);
+          view.innerHTML = `<h3>${this.tr(d.name)}</h3><p>${this.tr(d.desc)}</p>` + (body ? `<pre>${body}</pre>` : "");
           if (c === "Audio Logs") view.append(button("▶ " + this.tr("Play recording"), () => onTape(id)));
         }, "inv-item"));
       }
@@ -668,7 +669,8 @@ export class UI {
 
   document(id: string, onClose: () => void) {
     const d = itemDef(id);
-    const p = el("div", "paper", `<h3>${this.tr(d.name)}</h3><pre>${this.tr(d.text ?? d.desc)}</pre>`);
+    const body = this.language === "vi" ? (d.textVi ?? d.text ?? d.desc) : (d.text ?? d.desc);
+    const p = el("div", "paper", `<h3>${this.tr(d.name)}</h3><pre>${body}</pre>`);
     p.append(button(this.tr("Close [E / Esc]"), onClose, "btn small"));
     this.open("dim-bg", p);
   }

@@ -40,7 +40,7 @@ const EMOTION_GESTURE: Record<string, [male: string, female: string]> = {
   smile: ["m_gestic_talk_relaxed_01", "f_gestic_talk_neutral_01"],
 };
 
-export const lineDuration = (line: Line, lang: "vi" | "en") => Math.max(1.6, visemes(lang === "vi" ? line.vi : line.en, 0.92).duration + 0.7) + (line.pause ?? 0.25);
+export const lineDuration = (line: Line, lang: "vi" | "en") => Math.max(2.1, visemes(lang === "vi" ? line.vi : line.en, 0.92).duration + 1.05) + (line.pause ?? 0.35);
 
 export class Cinema {
   t = 0;

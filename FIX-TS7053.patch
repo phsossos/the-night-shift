@@ -1,0 +1,28 @@
+--- a/repo/src/chapter3/Chapter3.ts
++++ b/repo/src/chapter3/Chapter3.ts
+@@ -1447,10 +1447,21 @@
+     } else if (type === "ch3:world") {
+       if (!this.mp?.isEntityOwner && placeOf(m.zone) === placeOf(d.zone)) this.netActors = m.a;
+     } else if (type === "ch3:companion") {
+-      if ((m.who === "an" || m.who === "linh") && (m.command === "follow" || m.command === "wait" || m.command === "hidden")) {
+-        const changed = this.companionCommands[m.who] !== m.command;
+-        this.companionCommands[m.who] = m.command;
+-        if (changed && this.mp?.isEntityOwner && this.companionAvailable(m.who)) this.applyCompanionCommand(m.who, m.command);
++      // Treat network payload fields as untrusted data and narrow them before
++      // indexing the strongly typed companion command record.
++      const who: unknown = m.who;
++      const command: unknown = m.command;
++      if (
++        (who === "an" || who === "linh") &&
++        (command === "follow" || command === "wait" || command === "hidden")
++      ) {
++        const companionWho: "an" | "linh" = who;
++        const companionCommand: CompanionCommand = command;
++        const changed = this.companionCommands[companionWho] !== companionCommand;
++        this.companionCommands[companionWho] = companionCommand;
++        if (changed && this.mp?.isEntityOwner && this.companionAvailable(companionWho)) {
++          this.applyCompanionCommand(companionWho, companionCommand);
++        }
+         this.refreshCompanionPanel();
+       }
+     } else if (type === "ch3:noise") {

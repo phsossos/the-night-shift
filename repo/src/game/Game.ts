@@ -255,7 +255,7 @@ export class Game implements Host {
       if (event.event === "spot") {
         this.audio.shriek(this.ai.pos.clone().setY(2));
         this.audio.stinger();
-        this.ui.subtitle(event.targetId === this.mp.sessionId ? "It sees me!" : "It has spotted someone.", 2);
+        this.ui.subtitle(event.targetId === this.mp.sessionId ? "It has seen me!" : "It has spotted another player.", 2);
       } else if (event.event === "catch") {
         // the room has already put the victim down; the entity backs off
         if (this.mp.entityAuthority) {
@@ -332,7 +332,7 @@ export class Game implements Host {
       else {
         this.audio.shriek(this.ai.pos.clone().setY(2));
         this.audio.stinger();
-        this.ui.subtitle("It sees me!", 2);
+        this.ui.subtitle("It has seen me!", 2);
       }
     };
     this.ai.onCatch = (targetId) => {
@@ -973,7 +973,12 @@ export class Game implements Host {
 
   playTape(id: string) {
     const d = itemDef(id);
-    this.ui.subtitle(d.text ?? "", 16);
+    const text = this.settings.language === "vi" ? (d.textVi ?? d.text ?? "") : (d.text ?? "");
+    if (!text) return;
+    this.audio.tape();
+    // Give the player enough time to read a full recording instead of cutting every tape off at 16 seconds.
+    const duration = Math.max(12, Math.min(30, text.replace(/\s+/g, " ").length / 13));
+    this.ui.subtitle(text, duration);
   }
 
   gameOver() {
@@ -1093,7 +1098,7 @@ export class Game implements Host {
           this.audio.power();
           this.setFlag("power_on");
           this.noise(at, 14);
-          this.ui.subtitle("PA: \"Attention. Containment failure on Sublevel B. All staff remain at your stations.\"", 6);
+          this.ui.subtitle("PA: \"Attention. Containment has failed on Sublevel B. All staff, remain where you are and wait for instructions.\"", 6);
           this.audio.voice("Attention. Containment failure on sublevel B. All staff remain at your stations.");
         },
         fail: () => { this.audio.shriek(); this.noise(at, 40); },
@@ -1171,7 +1176,7 @@ export class Game implements Host {
           this.audio.metal(undefined, 0.6);
           this.resume();
           this.setFlag("route_released");
-          this.ui.subtitle("Shutter released. It's loose on this floor now. Stay quiet.", 4);
+          this.ui.subtitle("The shutter is open. It's loose on this floor now. Keep your voice down.", 4);
         }
       },
       close: () => this.resume(),

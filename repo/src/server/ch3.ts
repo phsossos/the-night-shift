@@ -4,14 +4,19 @@
  */
 import { ZONES3, type Premise, type Zone3 } from "@/chapter3/story";
 
+export type CompanionOrder = "follow" | "wait" | "hidden";
 export interface Ch3Shared {
   premise: Premise | null;
   zone: Zone3;
   flags: Record<string, boolean>;
   inv: string[];
   evidence: string[];
+  companions: { an: CompanionOrder; linh: CompanionOrder };
 }
-export const emptyCh3Shared = (): Ch3Shared => ({ premise: null, zone: "town", flags: {}, inv: [], evidence: [] });
+export const emptyCh3Shared = (): Ch3Shared => ({
+  premise: null, zone: "town", flags: {}, inv: [], evidence: [],
+  companions: { an: "hidden", linh: "hidden" },
+});
 
 const KEY = /^[a-zA-Z0-9_]{1,48}$/;
 const safeKey = (k: unknown): k is string => typeof k === "string" && KEY.test(k) && !["__proto__", "prototype", "constructor"].includes(k);
@@ -19,7 +24,7 @@ export const isZone3 = (z: unknown): z is Zone3 => (ZONES3 as string[]).includes
 const num = (n: unknown, min: number, max: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : null);
 
 export function mergeCh3Shared(target: Ch3Shared, raw: unknown): boolean {
-  const m = raw as { flags?: Record<string, unknown>; inv?: unknown; evidence?: unknown } | null;
+  const m = raw as { flags?: Record<string, unknown>; inv?: unknown; evidence?: unknown; companions?: Record<string, unknown> } | null;
   if (!m || typeof m !== "object") return false;
   let changed = false;
   for (const [k, v] of Object.entries(m.flags ?? {}).slice(0, 128))
@@ -28,6 +33,15 @@ export function mergeCh3Shared(target: Ch3Shared, raw: unknown): boolean {
       target.flags[k] = true;
       changed = true;
     }
+  for (const who of ["an", "linh"] as const) {
+    const command = m.companions?.[who];
+    if (who === "linh" && !target.flags.linh_freed && command !== "hidden") continue;
+    if (target.flags.escaped && command !== "hidden") continue;
+    if ((command === "follow" || command === "wait" || command === "hidden") && target.companions[who] !== command) {
+      target.companions[who] = command;
+      changed = true;
+    }
+  }
   for (const field of ["inv", "evidence"] as const) {
     const list = m[field];
     if (!Array.isArray(list)) continue;
@@ -50,6 +64,21 @@ export interface Ch3Room {
 }
 
 export function registerCh3(room: Ch3Room, shared: Ch3Shared) {
+  const companionRate = new Map<string, number>();
+  room.onMessage("ch3:companion", (client, raw) => {
+    if (!room.has(client.sessionId) || !raw || typeof raw !== "object") return;
+    const m = raw as { who?: unknown; command?: unknown };
+    if ((m.who !== "an" && m.who !== "linh") || (m.command !== "follow" && m.command !== "wait" && m.command !== "hidden")) return;
+    // Linh cannot receive party orders before the reunion, and no companion may be recalled after the escape.
+    if (m.who === "linh" && !shared.flags.linh_freed) return;
+    if (shared.flags.escaped && m.command !== "hidden") return;
+    const now = Date.now();
+    const last = companionRate.get(client.sessionId) ?? 0;
+    if (now - last < 450) return;
+    companionRate.set(client.sessionId, now);
+    shared.companions[m.who] = m.command;
+    room.broadcast("ch3:companion", { who: m.who, command: m.command });
+  });
   room.onMessage("ch3:request", (client, raw) => {
     if (!room.has(client.sessionId)) return;
     const premise = (raw as { premise?: unknown } | null)?.premise;

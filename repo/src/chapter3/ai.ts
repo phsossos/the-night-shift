@@ -55,9 +55,12 @@ export class Mover {
 }
 
 export type CompanionState = "follow" | "wait" | "investigate" | "watch" | "warn" | "protect" | "interrupt" | "help" | "recover" | "idle" | "nervous" | "fear" | "hide" | "inspect" | "scripted";
+export type CompanionCommand = "follow" | "wait" | "hidden";
 
 export class Companion {
-  state: CompanionState = "follow";
+  /** Companions stay out of the active party until explicitly called. */
+  command: CompanionCommand = "hidden";
+  state: CompanionState = "wait";
   readonly actor: Actor;
   readonly who: "an" | "linh";
   private mover = new Mover();
@@ -65,10 +68,33 @@ export class Companion {
   private warnT = 0;
   private chatT = 25 + Math.random() * 30;
   private stateT = 0;
+  private waitPos = V();
   holding = false;
   constructor(who: "an" | "linh", actor: Actor) {
     this.who = who;
     this.actor = actor;
+    this.waitPos.copy(actor.root.position);
+  }
+
+  /** Apply a player order. Positioning/rejoining is handled by Chapter3 with the active nav grid. */
+  setCommand(command: CompanionCommand) {
+    this.command = command;
+    this.mover.reset();
+    this.holding = false;
+    this.actor.releaseAll();
+    this.actor.speed = 0;
+    if (command === "hidden") {
+      this.actor.root.visible = false;
+      this.state = "wait";
+      return;
+    }
+    this.actor.root.visible = true;
+    if (command === "wait") {
+      this.waitPos.copy(this.pos);
+      this.state = "wait";
+    } else {
+      this.state = "follow";
+    }
   }
   get pos() { return this.actor.root.position; }
 
@@ -94,7 +120,7 @@ export class Companion {
   }
 
   update(dt: number, w: World, leader: Target, threats: Enemy[], partner: Companion | null) {
-    if (this.state === "scripted") return;
+    if (this.state === "scripted" || this.command === "hidden" || !this.actor.root.visible) return;
     const a = this.actor;
     this.cooldown -= dt;
     this.warnT -= dt;
@@ -114,12 +140,14 @@ export class Companion {
       w.bark(this.who === "linh" ? (threat!.kind === "imitator" ? "linh_fake" : threat!.kind === "drowner" ? "linh_water" : "linh_warn") : threat!.kind === "listener" ? "an_warn_listener" : "an_warn");
     }
     const hunting = threat && (threat.state === "chase" || threat.state === "attack") ? threat : null;
-    let dest = this.slot(leader);
+    const waiting = this.command === "wait";
+    const toLeader = this.pos.distanceTo(leader.pos);
+    let dest = waiting ? this.waitPos.clone() : this.slot(leader);
     let speed = 0;
     let stop = 0.45;
 
     if (this.who === "an") {
-      if (hunting && this.cooldown <= 0 && hunting.pos.distanceTo(leader.pos) < 4.5 && near < 8) {
+      if (hunting && this.cooldown <= 0 && hunting.pos.distanceTo(leader.pos) < 4.5 && near < 8 && (!waiting || toLeader < 5.5)) {
         this.state = "protect";
         dest = hunting.pos.clone().lerp(leader.pos, 0.3);
         stop = 0.2;
@@ -137,19 +165,28 @@ export class Companion {
         speed = 4.2;
       } else if (this.stateT > 0 && this.cooldown > 20) {
         this.state = "recover";
-      } else if (leader.downed) {
+      } else if (leader.downed && toLeader < 10) {
+        // Emergency help can override a wait order, but only when An is close enough to reach her.
         this.state = "help";
         dest = leader.pos.clone();
         stop = 0.9;
+      } else if (waiting) {
+        this.state = "wait";
+        dest = this.waitPos;
+        stop = 0.08;
       } else if (aware) this.state = near < 9 ? "warn" : "watch";
       else this.state = "follow";
     } else {
-      if (hunting && hunting.kind !== "drowner") {
+      if (hunting && hunting.kind !== "drowner" && (!waiting || near < 7)) {
         this.state = "hide";
         // the nearest hiding place that is away from the threat, else behind her brother
         const spot = w.hides.filter((h) => h.exit.distanceTo(this.pos) < 9 && h.exit.distanceTo(hunting.pos) > 6).sort((x, y) => x.exit.distanceTo(this.pos) - y.exit.distanceTo(this.pos))[0];
         dest = spot ? spot.exit.clone() : (partner?.pos ?? leader.pos).clone().addScaledVector((partner?.pos ?? leader.pos).clone().sub(hunting.pos).setY(0).normalize(), 1.2);
         if (this.stateT <= 0) { w.bark("linh_hide"); this.stateT = 30; }
+      } else if (waiting) {
+        this.state = aware && near < 10 ? "nervous" : "wait";
+        dest = this.waitPos;
+        stop = 0.08;
       } else if (aware && near < 10) this.state = "fear";
       else if (aware) this.state = "nervous";
       else if (leader.speed < 0.1 && this.pos.distanceTo(leader.pos) < 2.5) this.state = "idle";
@@ -157,8 +194,7 @@ export class Companion {
     }
 
     const d = Math.hypot(dest.x - this.pos.x, dest.z - this.pos.z);
-    const toLeader = this.pos.distanceTo(leader.pos);
-    if (toLeader > 16 || (toLeader > 9 && !w.sees(leader.pos.clone().setY(1.5), this.pos.clone().setY(1.5)) && this.chatT < -20)) this.rejoin(leader, w, toLeader > 30);
+    if (!waiting && (toLeader > 16 || (toLeader > 9 && !w.sees(leader.pos.clone().setY(1.5), this.pos.clone().setY(1.5)) && this.chatT < -20))) this.rejoin(leader, w, toLeader > 30);
     if (d > stop && !(this.holding && toLeader < 0.95)) {
       speed ||= this.state === "hide" ? 3.4 : d > 5 ? 3.9 : d > 2 ? 2.5 : 1.25;
       if (this.state === "recover") speed *= 0.6;
@@ -194,7 +230,7 @@ export class Companion {
       this.who === "an" ? 0.55 : 0.7,
     );
     // she takes the player's hand when frightened and close
-    if (this.who === "linh") {
+    if (this.who === "linh" && !waiting) {
       const want = this.state === "fear" && toLeader < 1.3 && !leader.downed;
       if (want && !this.holding) { this.holding = true; w.bark("linh_fear"); }
       if (this.holding) {
@@ -211,7 +247,7 @@ export class Companion {
         this.chatT = 70;
         w.bark(Math.random() > 0.5 ? "linh_sea" : "an_argue");
       }
-      if (partner && this.pos.distanceTo(partner.pos) < 1.2 && a.speed < 0.1 && partner.actor.speed < 0.1 && this.chatT > 55) holdHands(a, partner.actor);
+      if (partner && partner.command === "follow" && this.pos.distanceTo(partner.pos) < 1.2 && a.speed < 0.1 && partner.actor.speed < 0.1 && this.chatT > 55) holdHands(a, partner.actor);
     }
   }
 }

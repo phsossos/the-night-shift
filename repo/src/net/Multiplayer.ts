@@ -184,7 +184,7 @@ export class Multiplayer {
     room.onMessage("coop:event", (raw: unknown) => this.onCoopEvent(raw as CoopEvent));
     room.onMessage("coop:ping", (raw: unknown) => this.onPing(raw as Ping));
     room.onMessage("coop:noise", (raw: unknown) => this.onCoopNoise(raw as CoopNoise));
-    for (const type of ["ch3:state", "ch3:travel", "ch3:world", "ch3:noise", "ch3:strike"]) room.onMessage(type, (raw: unknown) => this.onCh3(type, raw));
+    for (const type of ["ch3:state", "ch3:travel", "ch3:world", "ch3:noise", "ch3:strike", "ch3:companion"]) room.onMessage(type, (raw: unknown) => this.onCh3(type, raw));
     room.onMessage("ch2:state", (raw: unknown) => {
       const next = emptyCh2Shared();
       mergeCh2Shared(next, raw);

@@ -26,7 +26,7 @@ import { CoopClient } from "../coop/CoopClient";
 import { MAX_HP } from "../coop/rules";
 import { Actor, V, loadCast, unloadCast } from "./actor";
 import { Creature, type Kind } from "./creatures";
-import { Companion, Director, Enemy, type Target, type World } from "./ai";
+import { Companion, Director, Enemy, type CompanionCommand, type Target, type World } from "./ai";
 import { Cinema, type CastKey, type Mark } from "./cinema";
 import { BARKS, SCENES, type Who } from "./script";
 import { DOCS } from "./docs";
@@ -58,7 +58,12 @@ const UI_TEXT = {
   wrong: ["Sai rồi. Có gì đó đã nghe thấy.", "Wrong. Something heard that."], code: ["Nhập mã", "Enter the code"], valves: ["Chọn van theo trình tự", "Pick the valves in order"], voice: ["Phát câu nào vào khóa giọng nói?", "Which line do you play into the voice lock?"],
   crouch: ["Đi KHOM (C) để không gây tiếng động. Chạy sẽ bị nghe thấy.", "CROUCH (C) to stay quiet. Running will be heard."],
   through: ["Qua bên kia cửa chắn trước đã.", "Get through the shutter first."], broke: ["Nó đã phá cửa!", "It broke through!"],
-  keys: ["WASD đi · Shift chạy · C khom · E tương tác · F đèn · Tab nhật ký · Esc tạm dừng · Enter chat · M mic", "WASD move · Shift run · C crouch · E use · F light · Tab journal · Esc pause · Enter chat · M mic"],
+  companions: ["ĐỒNG ĐỘI · K", "COMPANIONS · K"], companionTitle: ["LỆNH ĐỒNG ĐỘI", "COMPANION ORDERS"],
+  companionHelp: ["Gọi họ khi cần. Họ sẽ không tự bám theo bạn.", "Call them when needed. They will not follow automatically."],
+  follow: ["Đi theo tôi", "Follow me"], wait: ["Đứng chờ ở đây", "Wait here"], hiddenCompanion: ["Ẩn đi", "Stay out of sight"],
+  anLabel: ["AN · Sát nhân", "AN · The killer"], linhLabel: ["LINH · Em gái", "LINH · Sister"],
+  notRescued: ["Chưa được giải cứu", "Not rescued yet"], commandSent: ["Đã cập nhật lệnh đồng đội.", "Companion order updated."],
+  keys: ["WASD đi · Shift chạy · C khom · E tương tác · F đèn · K đồng đội · Tab nhật ký · Esc tạm dừng · Enter chat · M mic", "WASD move · Shift run · C crouch · E use · F light · K companions · Tab journal · Esc pause · Enter chat · M mic"],
   theEnd: ["THE LAST SHIFT\nTHE END", "THE LAST SHIFT\nTHE END"], walk: ["Tiếp tục ở lại trong nhà", "Stay in the house"],
   lowTip: ["Máy yếu? Chọn chất lượng “Điện thoại” trong Cài đặt.", "Slow device? Pick “Mobile” quality in Settings."],
   loading: ["Đang tải Hollow Creek…", "Loading Hollow Creek…"], disconnected: ["Mất kết nối máy chủ. Tiếp tục một mình.", "Connection lost. Continuing alone."],
@@ -135,6 +140,11 @@ export class Chapter3 {
   private bars = el("div", "c3-bars hidden");
   private statsEl = el("pre", "c3-stats hidden");
   private skipBtn: HTMLButtonElement;
+  private companionToggle: HTMLButtonElement;
+  private companionPanel = el("section", "c3-companion-panel hidden");
+  private companionCommands: Record<"an" | "linh", CompanionCommand> = { an: "hidden", linh: "hidden" };
+  private companionZone: Zone3 | null = null;
+  private companionPanelOpen = false;
   private hudKey = "";
   // co-op
   private mp: Multiplayer | null = null;
@@ -153,10 +163,16 @@ export class Chapter3 {
     this.sound = new Sound(this.settings);
     this.hud.append(this.objEl, this.hpEl);
     this.skipBtn = button("", () => this.cine?.skip(), "btn small c3-skip hidden");
+    this.companionToggle = button(this.t("companions"), () => this.toggleCompanionPanel(), "c3-companion-toggle hidden");
+    this.companionToggle.type = "button";
+    this.companionToggle.setAttribute("aria-expanded", "false");
+    this.companionToggle.setAttribute("aria-controls", "c3-companion-panel");
+    this.companionPanel.id = "c3-companion-panel";
+    this.buildCompanionPanel();
     const overlay = el("div", "c3-overlay");
     overlay.append(this.vignette, this.bars, this.hud, this.statsEl);
     container.insertBefore(overlay, container.firstChild);
-    container.append(this.cardEl, this.skipBtn);
+    container.append(this.cardEl, this.skipBtn, this.companionToggle, this.companionPanel);
     this.coop = new CoopClient({
       mp: () => this.mp, container, camera: this.camera, player: this.player, audio: () => this.sound.audio,
       language: () => this.settings.language, touch: () => navigator.maxTouchPoints > 0, zone: () => placeOf(this.data.zone),
@@ -328,7 +344,7 @@ export class Chapter3 {
     this.container.addEventListener("pointerdown", () => this.sound.init(), { signal });
     this.container.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     document.addEventListener("pointerlockchange", () => {
-      if (!touch() && !this.debug && !document.pointerLockElement && !this.ui.isChatOpen && (this.mode === "PLAY" || this.mode === "HIDE")) this.pause();
+      if (!touch() && !this.debug && !document.pointerLockElement && !this.ui.isChatOpen && !this.companionPanelOpen && (this.mode === "PLAY" || this.mode === "HIDE")) this.pause();
     }, { signal });
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.pause(); }, { signal });
     const mc = this.ui.mobileControls;
@@ -360,6 +376,8 @@ export class Chapter3 {
     if (c === "Tab" || c === "Space") e.preventDefault();
     if (e.repeat) return;
     const live = this.mode === "PLAY" || this.mode === "HIDE";
+    if (live && c === "KeyK" && !this.ui.isChatOpen) { e.preventDefault(); this.toggleCompanionPanel(); return; }
+    if (this.companionPanelOpen && c === "Escape") { e.preventDefault(); this.closeCompanionPanel(); return; }
     if (this.mp && c === "KeyM" && !this.ui.isChatOpen && (live || this.mode === "PAUSE")) return this.ui.pressVoice();
     if (this.mp && c === "Enter" && (live || this.mode === "PAUSE")) {
       e.preventDefault();
@@ -389,6 +407,10 @@ export class Chapter3 {
     this.cine = null;
     this.ui.fade(0);
     this.ui.showHud(false);
+    this.companionPanelOpen = false;
+    this.companionPanel.classList.add("hidden");
+    this.companionToggle.classList.add("hidden");
+    this.companionToggle.setAttribute("aria-expanded", "false");
     this.card("");
     this.unlock();
     // a living backdrop behind the menu
@@ -468,6 +490,9 @@ export class Chapter3 {
 
   pause() {
     if (this.mode !== "PLAY" && this.mode !== "HIDE") return;
+    this.companionPanelOpen = false;
+    this.companionPanel.classList.add("hidden");
+    this.companionToggle.setAttribute("aria-expanded", "false");
     this.mode = "PAUSE";
     this.player.keys.clear();
     this.unlock();
@@ -544,6 +569,13 @@ export class Chapter3 {
       this.data.seen = this.data.seen.filter((s) => s !== "home_arrive");
     }
     const fresh = !this.data.seen.length;
+    if (fresh && !this.mp) {
+      // A new solo playthrough must not inherit companion orders from a previous run.
+      this.companionCommands = { an: "hidden", linh: "hidden" };
+      this.companionZone = null;
+      this.an.setCommand("hidden");
+      this.linh.setCommand("hidden");
+    }
     await this.enter(this.data.zone, fresh ? "start" : [this.data.pos[0], this.data.pos[1], this.data.yaw]);
     this.lock();
   }
@@ -615,6 +647,11 @@ export class Chapter3 {
     this.ui.fade(0);
     this.ui.showHud(true);
     this.mode = "PLAY";
+    this.companionToggle.classList.toggle("hidden", id === "mansion" || id === "room" || this.data.flags.escaped);
+    this.companionPanel.classList.add("hidden");
+    this.companionPanelOpen = false;
+    this.companionToggle.setAttribute("aria-expanded", "false");
+    this.refreshCompanionPanel();
     this.hudKey = "";
     this.save(from !== id);
     this.toast(this.tr(ZONE_NAMES3[id]));
@@ -634,16 +671,140 @@ export class Chapter3 {
   private placeCompanions() {
     const d = this.data, lead = this.localTarget();
     const world = this.world([lead]);
-    const inZone = d.zone !== "mansion" && d.zone !== "room";
-    const an = inZone && !d.flags.escaped, linh = !!d.flags.linh_freed && !d.flags.escaped;
-    this.an.actor.root.visible = an;
-    this.linh.actor.root.visible = linh || d.zone === "mansion";
-    this.an.state = "follow";
-    this.linh.state = "follow";
-    for (const c of [this.an, this.linh]) { c.actor.releaseAll(); c.holding = false; c.actor.idle = c.who === "linh" ? "f_idle_neutral_01" : "m_idle_neutral_01"; }
-    if (an) this.an.rejoin(lead, world);
-    if (linh) this.linh.rejoin(lead, world);
-    if (d.zone === "mansion") { this.linh.actor.place(10.6, -3.2, Math.PI); this.scheduleT = 25; this.spot = 0; }
+    const changedZone = this.companionZone !== null && this.companionZone !== d.zone;
+    if (changedZone) {
+      // A companion told to wait stays in the previous area; do not silently teleport them.
+      for (const who of ["an", "linh"] as const) {
+        if (this.companionCommands[who] === "wait") {
+          this.companionCommands[who] = "hidden";
+          if (this.mp?.isEntityOwner) this.mpSend("ch3:companion", { who, command: "hidden" });
+        }
+      }
+    }
+    this.companionZone = d.zone;
+    const inField = d.zone !== "mansion" && d.zone !== "room" && !d.flags.escaped;
+    const available: Record<"an" | "linh", boolean> = {
+      an: inField,
+      linh: inField && !!d.flags.linh_freed,
+    };
+    for (const c of [this.an, this.linh]) {
+      c.actor.releaseAll();
+      c.holding = false;
+      c.actor.idle = c.who === "linh" ? "f_idle_neutral_01" : "m_idle_neutral_01";
+      const command = this.companionCommands[c.who];
+      const showInHouse = d.zone === "mansion" && c.who === "linh";
+      const wasVisible = c.actor.root.visible;
+      // Reposition while hidden, then reveal; this avoids a one-frame pop at a stale location.
+      if (!showInHouse && available[c.who] && command !== "hidden" && (changedZone || !wasVisible)) c.rejoin(lead, world, true);
+      c.actor.root.visible = showInHouse || (available[c.who] && command !== "hidden");
+      if (!showInHouse) c.setCommand(command);
+    }
+    if (d.zone === "mansion") {
+      this.linh.actor.root.visible = true;
+      this.linh.state = "idle";
+      this.linh.actor.place(10.6, -3.2, Math.PI);
+      this.scheduleT = 25;
+      this.spot = 0;
+    }
+    this.companionToggle.classList.toggle("hidden", d.zone === "mansion" || d.zone === "room" || !inField);
+    this.refreshCompanionPanel();
+  }
+
+  private companionAvailable(who: "an" | "linh") {
+    if (this.data.zone === "mansion" || this.data.zone === "room" || this.data.flags.escaped) return false;
+    return who === "an" || !!this.data.flags.linh_freed;
+  }
+
+  private buildCompanionPanel() {
+    const heading = el("div", "c3-companion-heading");
+    const title = el("strong", "", this.t("companionTitle"));
+    const close = button("×", () => this.closeCompanionPanel(), "c3-companion-close");
+    close.type = "button";
+    close.setAttribute("aria-label", this.t("close"));
+    heading.append(title, close);
+    const help = el("p", "c3-companion-help", this.t("companionHelp"));
+    this.companionPanel.replaceChildren(heading, help);
+    for (const who of ["an", "linh"] as const) {
+      const row = el("div", "c3-companion-row");
+      row.dataset.who = who;
+      const name = el("strong", "c3-companion-name", this.t(who === "an" ? "anLabel" : "linhLabel"));
+      const actions = el("div", "c3-companion-actions");
+      const commands: [CompanionCommand, keyof typeof UI_TEXT][] = [
+        ["follow", "follow"], ["wait", "wait"], ["hidden", "hiddenCompanion"],
+      ];
+      for (const [command, label] of commands) {
+        const b = button(this.t(label), () => this.orderCompanion(who, command), "c3-command");
+        b.type = "button";
+        b.dataset.command = command;
+        b.dataset.who = who;
+        actions.append(b);
+      }
+      const status = el("small", "c3-companion-status");
+      status.dataset.status = who;
+      row.append(name, actions, status);
+      this.companionPanel.append(row);
+    }
+    this.refreshCompanionPanel();
+  }
+
+  private refreshCompanionPanel() {
+    for (const who of ["an", "linh"] as const) {
+      const available = this.companionAvailable(who);
+      const row = this.companionPanel.querySelector<HTMLElement>(`.c3-companion-row[data-who="${who}"]`);
+      if (!row) continue;
+      row.classList.toggle("unavailable", !available);
+      const status = row.querySelector<HTMLElement>(".c3-companion-status");
+      if (status) status.textContent = available
+        ? this.tr(this.companionCommands[who] === "follow" ? ["Đang đi theo", "Following"] : this.companionCommands[who] === "wait" ? ["Đang đứng chờ", "Waiting here"] : ["Đang ẩn", "Hidden"])
+        : this.t("notRescued");
+      for (const b of row.querySelectorAll<HTMLButtonElement>("button[data-command]")) {
+        const active = available && b.dataset.command === this.companionCommands[who];
+        b.disabled = !available;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", String(active));
+      }
+    }
+  }
+
+  private toggleCompanionPanel() {
+    if (this.mode !== "PLAY" && this.mode !== "HIDE") return;
+    if (this.data.zone === "mansion" || this.data.zone === "room" || this.data.flags.escaped) return;
+    if (this.companionPanelOpen) return this.closeCompanionPanel();
+    this.companionPanelOpen = true;
+    this.companionPanel.classList.remove("hidden");
+    this.companionToggle.setAttribute("aria-expanded", "true");
+    this.player.keys.clear();
+    this.refreshCompanionPanel();
+    this.unlock();
+  }
+
+  private closeCompanionPanel() {
+    this.companionPanelOpen = false;
+    this.companionPanel.classList.add("hidden");
+    this.companionToggle.setAttribute("aria-expanded", "false");
+    if (this.mode === "PLAY" || this.mode === "HIDE") this.lock();
+  }
+
+  private orderCompanion(who: "an" | "linh", command: CompanionCommand) {
+    if (!this.companionAvailable(who)) return;
+    if (this.mp) {
+      this.mpSend("ch3:companion", { who, command });
+    } else {
+      this.applyCompanionCommand(who, command);
+    }
+    this.refreshCompanionPanel();
+    this.ui.toast(this.t("commandSent"));
+  }
+
+  private applyCompanionCommand(who: "an" | "linh", command: CompanionCommand, rejoin = true) {
+    const companion = who === "an" ? this.an : this.linh;
+    this.companionCommands[who] = command;
+    if (command !== "hidden" && rejoin && !companion.actor.root.visible) {
+      const lead = this.localTarget();
+      companion.rejoin(lead, this.world([lead]), true);
+    }
+    companion.setCommand(command);
+    this.refreshCompanionPanel();
   }
 
   save(notify = false) {
@@ -689,11 +850,13 @@ export class Chapter3 {
   bark(id: string) {
     const b = BARKS[id];
     if (!b || this.barkT > 0 || this.mode !== "PLAY" && this.mode !== "HIDE") return;
-    this.barkT = 3.5;
     const [who, vi, en] = b;
-    this.say([`${NAMES[who][0]}: ${vi}`, `${NAMES[who][1]}: ${en}`], 3.5);
+    const text = this.tr([vi, en]);
+    const duration = Math.min(6.2, Math.max(3.8, text.trim().length / 15));
+    this.barkT = Math.max(3.2, duration - 0.25);
+    this.say([`${NAMES[who][0]}: ${vi}`, `${NAMES[who][1]}: ${en}`], duration);
     const actor = who === "an" ? this.an.actor : who === "linh" ? this.linh.actor : null;
-    actor?.face.speak(this.tr([vi, en]));
+    actor?.face.speak(text);
   }
   private card(text: string) {
     this.cardEl.textContent = text;
@@ -771,6 +934,9 @@ export class Chapter3 {
     if (this.cine || this.mode === "MODAL") { if (!this.sceneQueue.includes(id)) this.sceneQueue.push(id); return; }
     if (!this.data.seen.includes(id)) this.data.seen.push(id);
     this.mode = "CINE";
+    this.companionPanelOpen = false;
+    this.companionPanel.classList.add("hidden");
+    this.companionToggle.setAttribute("aria-expanded", "false");
     this.unlock();
     this.player.keys.clear();
     this.ui.clearText();
@@ -825,11 +991,22 @@ export class Chapter3 {
     this.linh.actor.idle = "f_idle_neutral_01";
     this.mode = "PLAY";
     if (id === "sacrifice") return void this.enter("mansion", "start");
-    this.an.state = this.linh.state = "follow";
     const d = this.data;
-    this.an.actor.root.visible = d.zone !== "mansion" && d.zone !== "room" && !d.flags.escaped;
-    this.linh.actor.root.visible = d.zone === "mansion" || (!!d.flags.linh_freed && !d.flags.escaped);
-    if (id === "reunion") { this.an.rejoin(this.localTarget(), this.world([this.localTarget()])); this.save(true); }
+    if (id === "reunion") {
+      // Linh remains at the safe reunion point until the player explicitly calls her.
+      // Persist the scripted order through the room so late joiners receive the same state.
+      if (this.mp?.isEntityOwner) this.mpSend("ch3:companion", { who: "linh", command: "wait" });
+      this.applyCompanionCommand("linh", "wait", false);
+      this.save(true);
+    }
+    for (const who of ["an", "linh"] as const) {
+      const c = who === "an" ? this.an : this.linh;
+      const available = this.companionAvailable(who);
+      const showInHouse = d.zone === "mansion" && who === "linh";
+      c.actor.root.visible = showInHouse || (available && this.companionCommands[who] !== "hidden");
+      if (!showInHouse) c.setCommand(this.companionCommands[who]);
+    }
+    this.refreshCompanionPanel();
     for (const e of this.enemies.values()) if (e.active) e.body.visible = true;
     if (id === "warden_wakes") { const w = this.enemy("warden"); w.pos.set(0, 0, -11); }
     if (id === "finale" && !d.flags.ended) this.ending();
@@ -1190,7 +1367,13 @@ export class Chapter3 {
     mp.onChatMessage = (m) => this.ui.appendChatMessage(m);
     mp.onCh3 = (type, payload) => this.onNet(type, payload);
     this.ui.onChatSend = (text) => mp.sendChat(text);
-    this.ui.onChatOpen = () => { this.player.keys.clear(); this.unlock(); };
+    this.ui.onChatOpen = () => {
+      this.companionPanelOpen = false;
+      this.companionPanel.classList.add("hidden");
+      this.companionToggle.setAttribute("aria-expanded", "false");
+      this.player.keys.clear();
+      this.unlock();
+    };
     this.ui.onChatClose = () => { if (this.mode === "PLAY" || this.mode === "HIDE") this.lock(); };
     this.ui.setChatAvailable(true);
     this.ui.setVoice(mp.voice, (id) => mp.playerName(id));
@@ -1231,7 +1414,7 @@ export class Chapter3 {
     if (!this.mp) return;
     this.mpSend("ch3:patch", {
       flags: Object.fromEntries(flags.filter((f) => !personalFlag(f)).map((f) => [f, true])),
-      inv: this.data.inv, evidence: this.data.docs,
+      inv: this.data.inv, evidence: this.data.docs, companions: this.companionCommands,
     });
   }
   private onNet(type: string, raw: unknown) {
@@ -1239,6 +1422,17 @@ export class Chapter3 {
     const d = this.data;
     if (type === "ch3:state") {
       if (m.premise && !d.seen.length) d.premise = m.premise;
+      if (m.companions && typeof m.companions === "object") {
+        for (const who of ["an", "linh"] as const) {
+          const command = m.companions[who];
+          if (command === "follow" || command === "wait" || command === "hidden") {
+            const changed = this.companionCommands[who] !== command;
+            this.companionCommands[who] = command;
+            if (changed && this.mp?.isEntityOwner && this.zone && this.mode !== "LOADING" && this.companionAvailable(who)) this.applyCompanionCommand(who, command);
+          }
+        }
+        this.refreshCompanionPanel();
+      }
       const fresh = Object.keys(m.flags ?? {}).filter((f) => !d.flags[f]);
       for (const f of fresh) d.flags[f] = true;
       for (const i of m.inv ?? []) if (!d.inv.includes(i) && !(i === "fuse" && d.flags.power_town)) d.inv.push(i);
@@ -1252,6 +1446,24 @@ export class Chapter3 {
       if (placeOf(m.zone) !== placeOf(d.zone)) void this.enter(m.zone, m.at);
     } else if (type === "ch3:world") {
       if (!this.mp?.isEntityOwner && placeOf(m.zone) === placeOf(d.zone)) this.netActors = m.a;
+    } else if (type === "ch3:companion") {
+      // Treat network payload fields as untrusted data and narrow them before
+      // indexing the strongly typed companion command record.
+      const who: unknown = m.who;
+      const command: unknown = m.command;
+      if (
+        (who === "an" || who === "linh") &&
+        (command === "follow" || command === "wait" || command === "hidden")
+      ) {
+        const companionWho: "an" | "linh" = who;
+        const companionCommand: CompanionCommand = command;
+        const changed = this.companionCommands[companionWho] !== companionCommand;
+        this.companionCommands[companionWho] = companionCommand;
+        if (changed && this.mp?.isEntityOwner && this.companionAvailable(companionWho)) {
+          this.applyCompanionCommand(companionWho, companionCommand);
+        }
+        this.refreshCompanionPanel();
+      }
     } else if (type === "ch3:noise") {
       if (this.mp?.isEntityOwner) for (const e of this.enemies.values()) e.hear(V(m.x, 0, m.z), m.radius);
     } else if (type === "ch3:strike") {

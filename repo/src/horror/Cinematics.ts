@@ -17,14 +17,14 @@ export function openingSequence(g: Game) {
   const t = new Timeline(12.5, () => {
     g.teleport("surface", 0, 28.5, 0);
     g.ui.fade(0);
-    g.ui.subtitle("St. Aubrey Memorial. Closed for thirty years. Let's document it.", 5);
+    g.ui.subtitle("St. Aubrey Memorial. Closed for thirty years. This should be a simple assignment. Get the footage and leave.", 5);
     g.requestSave("start", true);
   });
   g.teleport("surface", 0, 28.5, 0);
   g.handsVisible = false;
   g.ui.fade(1);
   t.at(0.3, () => { g.ui.fade(0); g.ui.subtitle("THE LAST SHIFT\nChapter 1 — The Abandoned Hospital", 4); });
-  t.at(5, () => g.ui.subtitle("Flashlight. Phone. A few things in my pockets.  [Click to skip]", 3.5));
+  t.at(5, () => g.ui.subtitle("Flashlight. Phone. Camera. That's everything. [Click to skip]", 3.5));
   t.at(8.4, () => { g.handsVisible = true; });
   t.at(9.5, () => g.audio.scrape(v(0, 1.2, 24)));
   t.frame = (time) => {
@@ -53,10 +53,10 @@ export function fallSequence(g: Game) {
     g.data.flags.checked_light = false;
     g.flashlight.on = false;
     g.setFlag("fell");
-    g.ui.subtitle("Where... This isn't on the floor plan. My light — [F]", 5);
+    g.ui.subtitle("Where am I...? This place isn't on the floor plan. The flashlight… [F]", 5);
     g.requestSave("fell", true);
   });
-  t.at(0, () => { g.audio.metal(v(-18, 0, -30), 0.4); g.ui.subtitle("That sound... the floor—", 2); });
+  t.at(0, () => { g.audio.metal(v(-18, 0, -30), 0.4); g.ui.subtitle("What was that sound...? The floor just moved—", 2); });
   t.at(1.1, () => {
     g.audio.collapse();
     g.scene.add(debris);
@@ -134,14 +134,14 @@ export function badEnding(g: Game) {
   led.position.set(0.08, 0.07, 0.03);
   droppedCam.add(body, lens, led);
 
-  t.at(0, () => { g.audio.score("bad"); g.audio.power(); say("Engaging. Please... work."); g.director.redAlert = 40; });
+  t.at(0, () => { g.audio.score("bad"); g.audio.power(); say("Come on… start. Please work."); g.director.redAlert = 40; });
   t.at(3.5, () => { say("PROCESSOR CORE: SIGNAL MASS 1 → 2 → 2 → 2"); g.audio.alarm(); });
-  t.at(7, () => { say("Those readings aren't dropping. They're climbing."); g.audio.growl(core, 1.5); g.audio.growl(v(140, 2, 4), 1); });
-  t.at(10.5, () => { g.ai.script(148.4, -6, -Math.PI / 2); g.audio.shriek(core); say("It isn't dying."); g.hands.play("fall"); });
-  t.at(16, () => { say("\"Thank you.\"  — the voice is yours."); g.audio.stinger(); });
-  t.at(19, () => { g.audio.collapse(); g.audio.shriek(); say("It's joining. It's joining with ME—"); });
+  t.at(7, () => { say("The readings aren't going down. They're getting higher."); g.audio.growl(core, 1.5); g.audio.growl(v(140, 2, 4), 1); });
+  t.at(10.5, () => { g.ai.script(148.4, -6, -Math.PI / 2); g.audio.shriek(core); say("It's not dying."); g.hands.play("fall"); });
+  t.at(16, () => { say("“Thank you.” That voice… it sounds like mine."); g.audio.stinger(); });
+  t.at(19, () => { g.audio.collapse(); g.audio.shriek(); say("It's getting inside me. I can feel it—"); });
   t.at(24.3, () => { g.ui.fade(1); g.audio.bang(undefined, 1); g.ai.despawn(); g.hands.stop(); });
-  t.at(25, () => say("In the dark, a voice:  \"Your shift starts now.\"", 4));
+  t.at(25, () => say("In the dark, a voice whispers: “Your shift starts now.”", 4));
   t.at(29, () => {
     g.director.redAlert = 0;
     g.distort = 0;
@@ -153,10 +153,10 @@ export function badEnding(g: Game) {
     droppedCam.rotation.set(0, 0.5, 0.18);
     g.scene.add(droppedCam);
     g.ui.fade(0);
-    say("The lobby, exactly as before. Your camera, still recording.", 4);
+    say("The lobby. Just as I left it. The camera is still recording.", 4);
     g.audio.phone(v(-2.9, 1.2, 0.6));
   });
-  t.at(33.5, () => { g.audio.scrape(v(0, 1.4, 24)); say("Outside, the gate creaks open. Someone new."); });
+  t.at(33.5, () => { g.audio.scrape(v(0, 1.4, 24)); say("Outside, the gate creaks open. Someone is coming in."); });
   t.at(35.6, () => { g.ui.fade(1); g.scene.remove(droppedCam); });
   t.frame = (time, dt) => {
     if (time < 24.3) {
@@ -279,13 +279,13 @@ export function goodEnding(g: Game) {
     g.hands.play("climb");
     g.audio.score("good");
   });
-  t.at(7.4, () => { g.hands.play("brace"); say("Air. Sky. I made it out."); g.audio.cloth(); });
+  t.at(7.4, () => { g.hands.play("brace"); say("Fresh air. The open sky. I actually made it out."); g.audio.cloth(); });
   t.at(12.5, () => { g.audio.bang(v(hole.x, 0, hole.z), 1.2); say("—!"); g.player.shake = 1; });
   t.at(13.6, () => { under.intensity = 2.2; g.ai.script(hole.x, hole.z, 0); g.ai.pos.y = -2.12; g.ai.model.root.position.y = -2.12; g.audio.clicks(v(hole.x, 0.3, hole.z)); });
-  t.at(15, () => { say("It's right under the grate."); g.audio.shriek(v(hole.x, 0.5, hole.z)); });
+  t.at(15, () => { say("It is right beneath the grate."); g.audio.shriek(v(hole.x, 0.5, hole.z)); });
   t.at(17, () => { under.intensity = 0; g.ai.despawn(); g.handsVisible = false; runnerStarted = true; if (runner) g.scene.add(runner.root); g.audio.siren(); g.player.shake = 0; });
-  t.at(22.5, () => say("Somewhere far off, sirens.", 3));
-  t.at(25.5, () => { say("On the third floor, someone is standing at the window.", 4); g.audio.stinger(); });
+  t.at(22.5, () => say("Sirens. Far away, but getting closer.", 3));
+  t.at(25.5, () => { say("On the third floor… someone is standing at the window. Watching.", 4); g.audio.stinger(); });
   t.at(29.2, () => g.ui.fade(1));
   t.frame = (time, dt) => {
     if (time < 4) look(g, v(210.9, 1.66 + ease(time / 3.2) * 1.0, -40), v(211.6, 2.2 + ease(time / 3) * 1.4, -40));

@@ -1,0 +1,27 @@
+TLS Chapter 3 Companion TypeScript Fix (TS7053)
+
+Muc dich:
+- Sua hai loi TS7053 trong repo/src/chapter3/Chapter3.ts tai nhanh nhan message "ch3:companion".
+- Du lieu nhan tu mang duoc narrow tu unknown truoc khi dung lam key cua Record<"an" | "linh", CompanionCommand>.
+- Khong thay doi logic lenh Follow / Wait / Hidden hoac giao thuc multiplayer.
+
+Cach cai:
+1. Dong dev server neu dang chay.
+2. Giai nen ZIP vao THU MUC GOC project the-night-shift (thu muc co .git va thu muc repo).
+3. Cho phep ghi de file repo/src/chapter3/Chapter3.ts.
+4. Mo CMD:
+
+   cd repo
+   npm run typecheck
+   npm test
+   npm run build
+
+5. Chi commit/push khi ca ba lenh deu thanh cong.
+
+Commit goi y:
+Fix Chapter 3 companion message typing
+
+Luu y:
+- ZIP nay chi sua file Chapter3.ts de khac phuc loi TS7053 duoc bao cao.
+- Khong can chay npm install them package.
+- Khong chay npm audit fix --force cho loi nay.
