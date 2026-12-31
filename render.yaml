@@ -3,6 +3,7 @@
 services:
   - type: web
     name: the-night-shift
+    rootDir: repo
     runtime: node
     region: singapore
     plan: free
