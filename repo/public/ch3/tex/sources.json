@@ -1,0 +1,17 @@
+{
+ "source": "https://polyhaven.com",
+ "license": "CC0 1.0",
+ "textures": {
+  "asphalt": "asphalt_02",
+  "brick": "red_brick_03",
+  "wood": "wood_floor_deck",
+  "planks": "weathered_planks",
+  "rust": "rusty_metal_02",
+  "grass": "forrest_ground_01",
+  "paint": "beige_wall_001",
+  "lab": "large_grey_tiles",
+  "grate": "metal_plate",
+  "fabric": "fabric_pattern_07",
+  "roof": "roof_tiles_14"
+ }
+}

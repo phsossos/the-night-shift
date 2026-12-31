@@ -1,0 +1,9 @@
+# Used only by the optional Cloudflare single-player mirror.
+/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable
+/assets/*
+  Cache-Control: public,max-age=86400
+/models/*
+  Cache-Control: public,max-age=86400
+/people/*
+  Cache-Control: public,max-age=86400

@@ -1,0 +1,31 @@
+.c3-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.c3-vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 42%, rgba(110, 8, 4, .85) 100%); }
+.c3-obj { top: 16px; left: 16px; max-width: min(320px, 46vw); }
+.c3-hp { position: absolute; left: 50%; bottom: 14px; width: 160px; height: 4px; margin-left: -80px; background: rgba(255,255,255,.14); }
+.c3-hp::after { content: ""; display: block; height: 100%; width: calc(var(--hp, 1) * 100%); background: #b33a2c; }
+.c3-bars::before, .c3-bars::after { content: ""; position: absolute; left: 0; right: 0; height: 7vh; background: #000; }
+.c3-bars::before { top: 0; }
+.c3-bars::after { bottom: 0; }
+.c3-card { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 8vw; background: #000; color: #e6e1d6; font: italic 20px/1.8 Georgia, serif; text-align: center; white-space: pre-line; pointer-events: none; }
+.c3-skip { position: absolute; right: 16px; top: calc(7vh + 10px); z-index: 7; }
+.c3-stats { position: absolute; right: 8px; bottom: 8px; margin: 0; padding: 6px 8px; font: 11px/1.4 monospace; color: #9fe8b0; background: rgba(0,0,0,.65); }
+.c3-menu { max-height: 94%; overflow-y: auto; text-align: center; }
+.c3-menu h1 { font-size: clamp(22px, 5vw, 38px); letter-spacing: .22em; margin: 4px 0 14px; }
+.c3-menu .btn { display: block; width: 100%; margin: 6px 0; }
+.c3-locked { max-width: 420px; color: #c9a36a; }
+.c3-doc { max-height: 88%; overflow-y: auto; }
+.c3-doc .c2-body { white-space: pre-line; }
+.c3-doclist { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.c3-hint { color: #c9a36a; min-height: 1.4em; }
+.c3-keypad { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; margin: 10px 0; }
+.c3-choice { display: block; width: 100%; margin: 6px 0; text-transform: none; }
+.c3-endbg { background: rgba(0,0,0,.82); }
+.c3-end { text-align: center; }
+.c3-end h1 { white-space: pre-line; letter-spacing: .3em; line-height: 2; }
+.chapter3 .sub { bottom: 9vh; z-index: 5; }
+.chapter3 .touch-jump, .chapter3 .touch-reload { display: none !important; }
+@media (max-height: 520px) {
+  .c3-obj { font-size: 10px; max-width: 36vw; padding: 6px 10px; }
+  .c3-obj h3 { display: none; }
+  .c3-card { font-size: 14px; }
+}

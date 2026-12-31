@@ -1,0 +1,24 @@
+THE LAST SHIFT V7.6.2 – PATCH MANIFEST
+
+server/index.ts
+  - Declares and maintains joinOrder for all room sessions.
+  - Uses the earliest remaining session as the spawn anchor.
+  - Keeps the anchor during temporary disconnect/reconnection reservation.
+  - Removes departed sessions from join order.
+  - Logs the assigned spawn in Render logs for deployment verification.
+
+src/net/Multiplayer.ts
+  - Removes client-side SPAWNS[slot] return.
+  - Reads the assigned player from the Colyseus room state.
+  - Returns the server-assigned x/z/yaw/pitch/zone as JoinSpawn.
+  - Uses an explicit type-only JoinSpawn import.
+
+src/net/protocol.ts
+  - Adds pitch to the JoinSpawn contract.
+
+src/game/Game.ts
+  - Applies the server-assigned location and restores pitch after startFrom.
+
+ tests/multiplayer.cjs
+  - Checks late join after the first player moves to basement.
+  - Checks position, zone, yaw and pitch.

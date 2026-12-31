@@ -1,49 +1,28 @@
 {
-  "name": "the-night-shift",
+  "name": "react-vite-tailwind",
   "private": true,
+  "version": "0.0.0",
+  "type": "module",
   "scripts": {
-    "build": "next build",
-    "dev": "next dev",
-    "start": "next start",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
-    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "check:assets": "node tools/check-assets.mjs",
-    "test": "node --test tests/coop/rules.test.mjs tests/chapter2/story.test.mjs",
-    "prebuild": "node tools/check-assets.mjs"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
-<<<<<<< HEAD
-    "@types/three": "^0.180.0",
     "clsx": "2.1.1",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0",
-=======
-    "@opennextjs/cloudflare": "^1.21.2",
-    "@types/three": "^0.180.0",
-    "next": "^16.5.2",
-    "react": "19.2.6",
-    "react-dom": "19.2.6",
->>>>>>> 0b1d0f756963da585b4aabf531b2d7c60625d23d
-    "three": "^0.180.0"
+    "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "4.1.17",
-    "@types/node": "22.19.15",
-    "@types/react": "19.2.14",
+    "@tailwindcss/vite": "4.1.17",
+    "@types/node": "22.19.17",
+    "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
-    "eslint": "9.39.4",
-    "eslint-config-next": "^16.5.2",
-    "postcss": "8.5.23",
+    "@vitejs/plugin-react": "5.1.1",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
-    "wrangler": "^4.177.0"
-  },
-  "engines": {
-    "node": ">=22.19.0"
+    "vite": "7.3.7",
+    "vite-plugin-singlefile": "2.3.0"
   }
 }
